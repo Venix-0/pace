@@ -1,33 +1,57 @@
 # Pace
 
-**FSR 4 upscaling and frame generation for Arma 3, with an in-game menu.**
+**FSR upscaling and frame generation for Arma 3, set up from an in-game menu.**
 
-[Download](https://github.com/Venix-0/pace/releases/latest) · [Install](#install) · [Performance](#performance) · [Build](#build-from-source)
+[![Release](https://img.shields.io/github/v/release/Venix-0/pace)](https://github.com/Venix-0/pace/releases/latest)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-Arma 3 has neither FSR nor frame generation of its own. Pace adds both, with motion data taken from the game's own drawing, and is set up from one menu (F11) while you play.
+Arma 3 has neither FSR nor frame generation of its own. Pace adds both without changing any of the game's files: it follows the game's Direct3D 11 calls, works out how everything on the screen moved, and hands each frame to a Direct3D 12 program that upscales it, adds generated frames and shows the result.
 
-<img src="docs/menu.png" alt="The Pace menu" width="520">
+<img src="docs/menu.png" alt="The Pace menu, opened with F11" width="520">
+
+## Contents
+
+- [Features](#features)
+- [Performance](#performance)
+- [Requirements](#requirements)
+- [Install, update, remove](#install-update-remove)
+- [Settings](#settings)
+- [How it works](#how-it-works)
+- [Limitations](#limitations)
+- [Troubleshooting](#troubleshooting)
+- [Build from source](#build-from-source)
+- [Credits and licence](#credits-and-licence)
 
 ## Features
 
-- **FSR 4 upscaling**: Native, Quality, Balanced, Performance and Ultra, with motion vectors for people, vehicles, plants and the weapon in your hands.
+- **FSR upscaling** in five modes, from Native to Ultra, changed while you play.
 - **Frame generation**: AMD's at 2x, or 3x to 6x with the optional NoExcuse-FG.
-- **Sharp weapon and sights**: the gun, scopes and reticles are drawn again at full resolution over the upscaled picture.
-- **Low latency**: AMD Anti-Lag 2, a short render queue and even frame pacing.
-- **Overlay** with real fps, shown fps and latency.
+- **Motion vectors for what moves**: people, vehicles, swaying plants and the weapon in your hands, not only the camera.
+- **Sharp weapon and sights**: guns, scopes and reticles are drawn again at full resolution over the upscaled picture.
+- **Low latency**: a short render queue, frames started just in time and AMD Anti-Lag 2.
+- **Even pacing**: frames come at a steady beat, even when Arma's frame times jump.
+- **Performance overlay** with real fps, shown fps and latency.
+- **Recovery**: if the Direct3D 12 program hangs or crashes, Pace starts a new one and the game keeps running.
 
 ## Performance
 
 All figures are from a **multiplayer server**, read from the in-game counter while playing. They are not a controlled benchmark, and yours will differ.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/fps-dark.svg">
+  <img src="docs/fps-light.svg" alt="Real fps. City: 45 to 50 without Pace, 55 to 57 with it. Open fields: 75 without Pace, 90 to 100 with it." width="760">
+</picture>
 
 | Real fps, before frame generation | Without Pace | With Pace | Gain |
 |---|---|---|---|
 | City | 45 to 50 | **55 to 57** | about 18 % |
 | Open fields | 75 | **90 to 100** | 20 to 33 % |
 
-With 2x frame generation the number of frames shown is about twice that: around 110 in the city and 180 to 200 in the open.
+With 2x frame generation about twice as many frames are shown: around 110 in the city and 180 to 200 in the open.
 
 **Latency**, from input to picture, with 2x frame generation on: **18 to 21 ms** in the city and **13 ms** in the open. The monitor's own delay is not included. Latency without Pace was not measured.
+
+**Test setup:** Ryzen 5 5600, Radeon RX 9060 XT 16 GB, 3440 × 1440, Quality mode, AMD 2x.
 
 ### Over the project
 
@@ -37,64 +61,313 @@ With 2x frame generation the number of frames shown is about twice that: around 
 | Slow memory reads removed, new helper program | 45 to 50 | 65 to 80 | 20 to 24 ms |
 | 1.1, Direct3D part rewritten | **55 to 57** | **90 to 100** | **13 to 21 ms** |
 
-The first builds were slower than the game without Pace. Along the way, latency at 6x came down by about 20 ms, to 50 to 55 ms.
+The first builds were slower than the game without Pace. Latency at 6x came down by about 20 ms along the way, to 50 to 55 ms.
 
-Test PC: Ryzen 5 5600, Radeon RX 9060 XT 16 GB, 3440x1440. Current figures use Quality mode with AMD 2x.
+### What to expect
 
-Arma 3 is mostly limited by the processor. If your fps stay low, lowering the overall view distance helps more than any setting in Pace.
+Arma 3 is mostly limited by the processor, and upscaling only takes work off the graphics card. Going from Native to Ultra therefore adds just a few real fps on the test PC. If your fps stay low, lowering the overall view distance helps more than any setting in Pace.
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit, and Arma 3 (64-bit).
-- An AMD Radeon card. Only the RX 9060 XT has been tested. NVIDIA cards are not supported.
-- **BattlEye turned off.** Pace does not work with BattlEye and does nothing to get around it, so you cannot join servers that require it.
+| | |
+|---|---|
+| System | Windows 10 or 11, 64-bit |
+| Game | Arma 3, 64-bit |
+| Graphics card | AMD Radeon. Only the RX 9060 XT has been tested. NVIDIA cards are not supported. |
+| BattlEye | **Off.** Pace stays off while BattlEye runs and does nothing to get around it, so you cannot join servers that require it. |
 
 No Arma mod is needed: there is nothing to load in the launcher, and servers do not need anything either.
 
-## Install
+## Install, update, remove
 
 1. Download `Pace-1.1.0.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
 2. Close Arma 3 and run `Install.bat`. It finds the game by itself.
 3. Turn BattlEye off in the Arma 3 Launcher, start the game and press **F11**.
 
-The installer downloads the latest files straight from their makers:
+The installer downloads the other parts straight from their makers, and checks them before it touches the game folder:
 
 | What | From | Checked by |
 |---|---|---|
-| AMD FSR upscaling and frame generation | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
+| AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
-NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running. Without it, Pace has 2x.
+> [!WARNING]
+> NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running. Without it, Pace has 2x.
 
 **Update:** run the new version's `Install.bat`. Your settings stay.
-**Remove:** run `Uninstall.bat`. It deletes `dinput8.dll` and the `Pace` folder. If another mod's `dinput8.dll` was there before, it is put back.
+
+**Remove:** run `Uninstall.bat`. It deletes `dinput8.dll` and the `Pace` folder, with your settings and saved pictures. If another mod's `dinput8.dll` was there before, it is put back.
+
+<details>
+<summary><b>Files in the Arma 3 folder</b></summary>
+
+| File | What it is |
+|---|---|
+| `dinput8.dll` | Pace inside the game |
+| `Pace\pace_helper.exe` | the Direct3D 12 program |
+| `Pace\amd_fidelityfx_*.dll` | AMD's FSR and frame generation |
+| `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
+| `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
+| `Pace\shots\` | pictures from *Save FSR picture* |
+| `pace.log`, `pfg_helper.log` | logs of the two parts |
+
+Pace's own code has no networking: only the installer downloads anything, and logs stay on your PC.
+
+</details>
+
+## Settings
+
+Press **F11** in the game. Changes apply at once and are saved, unless the menu says that a restart is needed.
+
+### Upscaling
+
+| Setting | Default | What it does |
+|---|---|---|
+| Mode | Quality | How large Arma renders the 3D world. *Native* keeps full size and uses FSR for smoother edges. The other modes render smaller, and FSR rebuilds the picture. |
+| Sharpness | 66 % | Sharpens the finished picture. Too much makes leaves and wires shimmer. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pixels-dark.svg">
+  <img src="docs/pixels-light.svg" alt="Pixels rendered in each mode: Native 100 %, Quality 44 %, Balanced 35 %, Perf 25 %, Ultra 11 %." width="760">
+</picture>
+
+### Frame generation
+
+| Setting | Default | What it does |
+|---|---|---|
+| Multiplier | 2x | Frames shown for each real one: Off, 2x to 6x, or Auto. More than 2x needs NoExcuse-FG and switches to it by itself. |
+| Engine | AMD | *AMD*: 2x. *NoExcuse*: up to 6x. The picture holds for a second when it changes. |
+| Shown fps limit | Screen | The most frames shown, and what Auto aims for. NoExcuse only. |
+| Artifact guards | set by NoExcuse | Fewer halos on generated frames for a little more graphics card time. NoExcuse only. |
+| Even pacing | On | Hands frames over at an even beat. Smoother, but costs a little fps. |
+
+### Performance
+
+| Setting | Default | What it does |
+|---|---|---|
+| Real fps limit | None | The most frames Arma itself renders. With AMD's frame generation on and no limit set, Pace uses the screen's refresh rate divided by the multiplier. |
+| Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
+| Culling | On | Does not draw buildings that are fully hidden. |
+| Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. |
+
+### Display
+
+| Setting | Default | What it does |
+|---|---|---|
+| V-Sync | Off | No tearing, more delay. Leave it off with FreeSync. |
+| Performance overlay | Top right | Real and shown fps, in a corner of your choice. |
+| Show latency | Off | Adds the time from input to picture to the overlay, without the screen's own delay. |
+| Panel size | 100 % | Size of the menu. Drag its title to move it. |
+
+**Reset** puts these settings back to their defaults. **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
+
+## How it works
+
+### The two parts
+
+Arma 3 uses Direct3D 11, and AMD's current FSR and frame generation need Direct3D 12. So Pace has two parts that share pictures on the graphics card:
+
+```mermaid
+flowchart LR
+    subgraph game["arma3_x64.exe, Direct3D 11"]
+        A["Arma 3"] -->|"draw calls, camera"| B["dinput8.dll<br>collects picture, depth and motion"]
+    end
+    subgraph helper["pace_helper.exe, Direct3D 12"]
+        C["FSR upscaling"]
+        D["Frame generation<br>AMD or NoExcuse-FG"]
+    end
+    B -->|"small picture, depth,<br>motion, mask"| C
+    C -->|"upscaled picture"| B
+    B -->|"finished frame<br>with interface"| D
+    D --> E["Screen"]
+```
+
+- **`dinput8.dll`** is loaded because Arma asks for DirectInput by that name. It passes DirectInput on to Windows and follows the game's Direct3D calls.
+- **`pace_helper.exe`** is started by the DLL, shows its picture in the game's window and ends with the game.
+
+The pictures stay on the graphics card. The parts use shared textures, and shared fences tell each side when the other is done. Camera data and settings go through a small block of shared memory.
+
+### One frame, step by step
+
+```mermaid
+sequenceDiagram
+    participant A as Arma 3
+    participant P as dinput8.dll
+    participant H as pace_helper.exe
+    participant S as Screen
+    A->>P: draws the 3D world, smaller than the screen
+    Note over P: shifts the camera by part of a pixel,<br>notes what moved
+    A->>P: starts on the back buffer: the world is finished
+    P->>H: picture, depth, motion vectors, mask
+    H->>P: picture upscaled by FSR
+    Note over P: sharpens it, lays the sharp<br>weapon and reticle over it
+    A->>P: draws its interface at full size
+    A->>P: Present
+    P->>H: finished frame, with menu and overlay
+    H->>S: generated frame
+    H->>S: real frame
+    P->>A: start the next frame, just in time
+```
+
+The interface is drawn after upscaling, so text and icons keep the screen's full resolution. Frame generation gets the picture both with and without the interface, so that it can tell the two apart.
+
+### Upscaling
+
+FSR builds a sharp picture from several small ones. For that it needs four things from each frame:
+
+| Input | Where Pace gets it |
+|---|---|
+| **Picture** | What Arma reads when it scales the finished world up to the screen. Pace takes that picture before it is scaled. |
+| **Depth** | The game's depth buffer, corrected for the part of the range Arma uses for the world. |
+| **Motion vectors** | Where each pixel was in the last frame. [More below](#motion-vectors). |
+| **Mask** | Reticles and scope glass, where FSR should rely less on earlier frames. |
+
+**Render size.** Arma has a function that its own *Sampling* option uses. Pace finds it in the running game by its code, not by a fixed address, so it can survive game updates. If it is not found, only the menu's render sizes are missing.
+
+**Jitter.** Each frame, Pace shifts the camera by less than a pixel, so that FSR sees slightly different samples every time. The pattern gets longer as the picture gets smaller: 8 positions at Native, 18 at Quality and 72 at Ultra.
+
+**Textures.** A smaller picture makes Direct3D pick blurrier textures. Pace corrects that by the render scale. It leaves out the extra sharpness AMD suggests, because in testing that made distant detail flicker about as much as with no FSR at all.
+
+### Motion vectors
+
+For anything that stands still, the camera's movement and the depth say where a pixel was. People, vehicles, plants and your weapon move by themselves, and without their own vectors they would smear.
+
+For those, Pace runs the game's own vertex shader once more and writes the positions into a buffer instead of onto the screen. Compared with the positions kept from the last frame, that gives each thing's own motion, including bones and wind.
+
+```mermaid
+flowchart LR
+    A["Arma draws<br>something"] --> B{"Moved, large enough,<br>and room left?"}
+    B -->|no| Z["Camera's motion"]
+    B -->|yes| E["Run its vertex<br>shader again"]
+    E --> F["Position now, minus<br>position last frame"]
+    F --> G["Its own motion"]
+```
+
+Things that turn out to stand still are left out for a while and checked again later. This, the size limit and a target for the number of objects keep the processor cost low.
+
+**Precision.** Arma's maps reach coordinates of tens of thousands of metres, where its numbers are only exact to about 4 mm. That is enough to make nearby things tremble. Pace takes the camera's motion from an object that stood still between two frames, which avoids the error.
+
+### Weapon, scopes and reticles
+
+A thin reticle is what upscaling damages most. Pace repeats the draws of the weapon and sights into its own pictures at full resolution, then lays them over the upscaled frame.
+
+- **Before FSR**, reticle lines are filled in with the colours around them, so they leave no trail.
+- **After FSR**, the full-resolution lines go back on top.
+- **A scope's lens** is drawn once with a white and once with a black scene behind it. The difference shows how much of the world comes through at each pixel, and so where the reticle is.
+
+### Frame generation
+
+Frame generation works out a frame between two real ones from their pictures, depth and motion. It makes movement look smoother, but **it does not make the game react faster**: your input only counts in real frames, and higher multipliers cost some of those.
+
+| | AMD | NoExcuse-FG |
+|---|---|---|
+| Multiplier | 2x | 2x to 6x, Auto |
+| Installed | always | only if you agree |
+| Best for | lowest delay, steadiest pacing | high refresh rates |
+
+### Pacing and latency
+
+A frame that is finished early and then waits in a queue is old when you see it. Three parts of Pace shorten that wait, and a fourth keeps the beat even:
+
+| Part | What it does |
+|---|---|
+| **Short queue** | Arma waits for the graphics card before it starts another frame, so frames do not pile up. |
+| **Just-in-time start** | Pace measures how long finished frames wait and starts the next one that much later, so it uses newer input. |
+| **Anti-Lag 2** | AMD's driver holds the processor back right before the game reads your input. |
+| **Even pacing** | Arma's frame times jump, above all in cities. Early frames are held briefly to keep an even beat. It gives up at most 20 % of the frame rate by default, and is not used above about 80 real fps. |
+
+The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
+
+### Culling
+
+Pace can skip large buildings that are completely hidden. The test is made in the same frame it is used in, so nothing is hidden because of an old result:
+
+```mermaid
+flowchart LR
+    A["Large building<br>about to be drawn"] --> B["Graphics card tests its box<br>against this frame's depth"]
+    B -->|"any part visible"| C["Drawn"]
+    B -->|"fully covered"| D["Skipped"]
+```
+
+Anything uncertain is drawn. A building's box must measure the same three times and pass several checks before it can be skipped, and one result in 32 is still checked after that. After eight wrong results culling turns itself off. The gain is small in most places.
+
+### If something goes wrong
+
+The DLL watches the helper four times a second. If the helper crashes, or leaves work undone for three seconds, it is replaced:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Running: game starts
+    Running --> Restarting: crash or hang
+    Restarting --> Running: new helper
+    Restarting --> Off: failed more than 3 times
+    Running --> Off: resolution changed
+    Off --> [*]: game restarts
+```
+
+When Pace is off, the game's own frames go straight to its window and you can keep playing.
+
+## Limitations
+
+- **BattlEye** must be off.
+- **Changing the resolution** while playing turns Pace off until the game restarts.
+- **Exclusive full screen** is not used. The game stays in its window, even when Arma asks for full screen.
+- **Tested on one PC only.** Other Radeon cards may work, but nobody has checked.
+- **Distant detail can shimmer** below Native, most of all at low fps. Arma's own FSAA at 4x or 8x nearly removes it, but costs graphics card time.
+- **Generated frames** can show halos around fast-moving things.
 
 ## Troubleshooting
 
 | Problem | Try |
 |---|---|
-| F11 does nothing | Check that BattlEye is off and that `dinput8.dll` is next to `arma3_x64.exe`. |
+| F11 does nothing | Check that BattlEye is off and that `dinput8.dll` is next to `arma3_x64.exe`. The end of `pace.log` says why Pace is off. |
+| Pace turned off while playing | Restart the game. This happens after a change of resolution. |
 | Everything near the gun is blurred | Set Depth of Field to 0 in Arma's video options. |
+| Leaves and wires shimmer | Lower Sharpness, use a higher mode, or turn on FSAA in Arma. |
+| Moving things smear | Set Motion vectors to Full. |
 | 3x to 6x feels slow | Go back to 2x. Higher multipliers cost real fps and add delay. |
+| The modes do not change the render size | See `pace.log`: a game update may have changed the function Pace looks for. Arma's own Sampling option still works. |
 | Something else | Open an [issue](https://github.com/Venix-0/pace/issues) with `pace.log` and `pfg_helper.log` from the game folder. Look through them first: they can contain folder names from your PC. |
 
 ## Build from source
 
 1. Install [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (UCRT, x86_64) and put its `bin` folder on PATH.
 2. Get AMD's [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) and set `FFX` to its `Kits\FidelityFX` folder.
-3. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair. `build.bat test` also runs the main tests.
+3. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair.
 
-`dinput8.dll` sits in the game and collects the picture, depth and motion. `pace_helper.exe` runs FSR and frame generation in Direct3D 12 and shows the result.
+`build.bat test` also runs the main tests. The ones that need a graphics card use AMD's DLLs from `build\run` and are skipped if those are missing.
 
-## Credits
+<details>
+<summary><b>Source files</b></summary>
+
+| File | What is in it |
+|---|---|
+| `pace_loader.c`, `pace_core.c` | start, log, shared state |
+| `pace_window.h`, `pace_calls.h` | the game's device, window and Direct3D calls |
+| `pace_camera.h` | the camera and its motion |
+| `pace_motion.h` | motion vectors of moving things |
+| `pace_weapon.h` | weapon, scopes and reticles |
+| `pace_lowres.h`, `pace_render.c` | the picture below native size, and setting that size |
+| `pace_culling.h` | culling |
+| `pace_bridge.c`, `pace_pacing.h` | pictures for the helper, sharpening, pacing |
+| `pace_link.h`, `pace_link_game.h` | the link between the two parts, starting and replacing the helper |
+| `pace_settings.h`, `pace_choices.h`, `pace_store.h`, `pace_panel.c` | settings and the F11 menu |
+| `pace_antilag.h` | Anti-Lag 2 |
+| `pace_shot.h` | *Save FSR picture* |
+| `helper\pace_helper.cpp` | the Direct3D 12 program |
+| `installer\` | install and uninstall scripts |
+| `tests\` | tests for each part, with what they check at the top of each file |
+
+</details>
+
+## Credits and licence
 
 - **Venix**: Pace.
 - **AMD**: FSR, frame generation and Anti-Lag 2.
 - **versodv**: [NoExcuse-FG](https://github.com/versodv/NoExcuse-FG).
 
 Neither AMD nor versodv is involved in Pace.
-
-## Licence
 
 Pace is under the [MIT licence](LICENSE). AMD's parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
