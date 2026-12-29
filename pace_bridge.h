@@ -46,13 +46,15 @@ void pfg_set_shown_limit(uint32_t us);  // shortest time between two shown frame
 void pfg_set_base_cap(float ms);        // the game's own frame time at least, 0 none
 void pfg_set_short_queue(int on);       // on at first; also switches the just-in-time start
 void pfg_set_steady(int on);            // even pacing
-void pfg_set_steady_max(float percent); // the most it slows an uneven game down
 
 // Figures
 void pfg_pacing_stats(double *work, double *shown, double *vary);   // the last logged window: frame time, hand-over interval, its change; ms
 void pfg_set_upscaler(unsigned which);   // 0 FSR, 1 XeSS; from the next helper on. FSR takes over for one that cannot run
 const wchar_t *pfg_upscaler_name(void);  // the one in use
 void pfg_set_generator(unsigned which);  // 0 AMD's DLL or NoExcuse's in its place, 1 XeSS; likewise
+int pfg_generation_left_out(void);       // it was off when the helper started: turning it on needs a new one
+void pfg_expect_size(UINT w, UINT h);    // the largest render size the next helper makes room for, 0 the output size
+int pfg_outgrown(void);                  // the game has rendered larger than that for a while: a new helper is needed
 unsigned pfg_generator(void);            // the one in use; with no helper the one asked for
 unsigned pfg_upscales(void), pfg_generates(void);   // 2 while active (the second: and the helper can generate), else 0
 unsigned pfg_frames_made(void), pfg_frames_shown(void), pfg_late_frames(void);

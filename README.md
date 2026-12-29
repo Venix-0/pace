@@ -29,7 +29,7 @@ Arma 3 has neither FSR, XeSS nor frame generation of its own. Pace adds them wit
 - **Motion vectors for what moves**: people, vehicles, swaying plants and the weapon in your hands, not only the camera.
 - **Sharp weapon and sights**: guns, scopes and reticles are drawn again at full resolution over the upscaled picture.
 - **Low latency**: a short render queue, frames started just in time and AMD Anti-Lag 2.
-- **Even pacing**: frames come at a steady beat, even when Arma's frame times jump.
+- **Even pacing**: frames come at a steady beat, even when Arma's frame times jump. The helper does the waiting, so it costs no fps.
 - **Sets itself up**: the first start picks the upscaler, the mode and frame generation for your graphics card and screen.
 - **Performance overlay** with real fps, shown fps and latency.
 - **Recovery**: if the Direct3D 12 program hangs or crashes, Pace starts a new one and the game keeps running.
@@ -90,7 +90,7 @@ The installer downloads the other parts straight from their makers, and checks t
 | What | From | Checked by |
 |---|---|---|
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
-| Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
+| Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first; recommended for Intel cards) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
 > [!WARNING]
@@ -131,6 +131,7 @@ With no settings saved yet, Pace picks these by itself. Everything else starts a
 |---|---|
 | Mode | *Quality*. *Balanced* or *Perf* if that is too many pixels for the card, for example an RX 6600 or RTX 3060 at 3440 × 1440. |
 | Upscaler | *FSR* on Radeon cards. *XeSS* on others, if it is installed. |
+| Engine | *XeSS* on Intel cards, if it is installed. *AMD* on others. |
 | Multiplier | *2x*. *Off* on screens below 100 Hz, because 2x leaves the game half the screen's rate: 30 real fps at 60 Hz. |
 
 Only the RX 9060 XT is measured. The other cards are placed around it by their speed class.
@@ -156,7 +157,7 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 | Engine | AMD | *AMD*: 2x. *NoExcuse*: up to 6x. *XeSS*: 2x. A greyed one is not installed. The picture holds for a second when it changes. |
 | Shown fps limit | Screen | The most frames shown, and what Auto aims for. NoExcuse only. |
 | Artifact guards | set by NoExcuse | Fewer halos on generated frames for a little more graphics card time. NoExcuse only. |
-| Even pacing | On | Hands frames over at an even beat. Smoother, but costs a little fps. |
+| Even pacing | On | Shows frames at an even beat when Arma's are uneven. Costs no fps. |
 
 ### Performance
 
@@ -164,7 +165,7 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 |---|---|---|
 | Real fps limit | None | The most frames Arma itself renders. With AMD's frame generation on and no limit set, Pace uses the screen's refresh rate divided by the multiplier. |
 | Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
-| Culling | On | Does not draw buildings that are fully hidden. |
+| Culling | Off | The graphics card skips buildings that are fully hidden. Rarely worth it, see [below](#culling). |
 | Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. Off with XeSS frame generation, which brings its own. |
 
 ### Display
@@ -176,7 +177,7 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 | Show latency | Off | Adds the time from input to picture to the overlay, without the screen's own delay. |
 | Panel size | 100 % | Size of the menu. Drag its title to move it. |
 
-**Reset** puts these settings back to their defaults, with mode, upscaler and multiplier as at the [first start](#first-start). **Test report** is explained [below](#test-another-graphics-card). **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
+**Reset** puts these settings back to their defaults, with mode, upscaler, multiplier and engine as at the [first start](#first-start). **Test report** is explained [below](#test-another-graphics-card). **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
 
 ### Test another graphics card
 
@@ -309,11 +310,39 @@ A frame that is finished early and then waits in a queue is old when you see it.
 | **Short queue** | Arma waits for the graphics card before it starts another frame, so frames do not pile up. |
 | **Just-in-time start** | Pace measures how long finished frames wait and starts the next one that much later, so it uses newer input. |
 | **Anti-Lag 2** | AMD's driver holds the processor back right before the game reads your input. |
-| **Even pacing** | Arma's frame times jump, above all in cities. Early frames are held briefly to keep an even beat. It gives up at most 20 % of the frame rate by default, and is not used above about 80 real fps. |
+| **Even pacing** | Arma's frame times jump, above all in cities. The helper shows early frames a little later, at a beat just under their average. Arma works on its next frame meanwhile, so this costs no frame rate, only a little delay. Not used above about 80 real fps. |
 
 The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
 
+### FSR versions
+
+AMD's DLL picks the newest version the graphics card can run. There is nothing to set.
+
+| Graphics card | Upscaling | AMD's frame generation |
+|---|---|---|
+| RX 9000 series | FSR 4.1 | 4.0 |
+| RX 6000 and RX 7000 series | FSR 4.1, its INT8 model | 3.1 |
+| Others | FSR 3.1. [XeSS](#upscaling) is the better choice there | 3.1. On Intel cards Pace uses XeSS for both |
+
+`pfg_helper.log` says which versions run.
+
+### Video memory
+
+The helper needs video memory of its own. At 3440 × 1440 with AMD's frame generation, measured on one PC:
+
+| | *Quality*, 2x | Frame generation off when the game starts |
+|---|---|---|
+| RX 9000 series | 688 MB | 406 MB |
+| RX 6000 and RX 7000 series | 742 MB | 406 MB |
+| Older and other makers' cards, with FSR | 703 MB | 368 MB |
+
+Only the first row was measured on such a card. For the others the RX 9060 XT was made to use the [versions](#fsr-versions) they get.
+
+Frame generation that is off is not loaded until you turn it on. The 3.1 versions only get room for the mode in use. The picture holds for a second when you turn frame generation on for the first time, or pick a mode that needs more room.
+
 ### Culling
+
+Off by default. Arma is mostly limited by the processor, and this only saves work for the graphics card: in play it skipped 0 to 2 draws a frame.
 
 Pace can skip large buildings that are completely hidden. The test is made in the same frame it is used in, so nothing is hidden because of an old result:
 
@@ -386,7 +415,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_weapon.h` | weapon, scopes and reticles |
 | `pace_lowres.h`, `pace_render.c` | the picture below native size, and setting that size |
 | `pace_culling.h` | culling |
-| `pace_bridge.c`, `pace_pacing.h` | pictures for the helper, sharpening, pacing |
+| `pace_bridge.c` | pictures for the helper, sharpening, pacing |
 | `pace_link.h`, `pace_link_game.h` | the link between the two parts, starting and replacing the helper |
 | `pace_settings.h`, `pace_choices.h`, `pace_store.h`, `pace_panel.c` | settings and the F11 menu |
 | `pace_antilag.h` | Anti-Lag 2 |

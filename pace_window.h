@@ -109,6 +109,7 @@ static int hand_over(ID3D11Resource *bb) {   // 0: the bridge is off now
         if (++lost > 3) { g_log("Pace: the helper failed again and again - off until the game restarts"); pace_off(); }
         else { g_log("Pace: a new helper takes over (%d of 3)", lost); g_restart = 1; }
     }
+    if (pfg_outgrown()) { g_log("Pace: %ux%u is more than the helper made room for: a new one", g_render_w, g_render_h); g_restart = 1; }
     if (g_restart && g_running == 1) helper_switch();
     if (g_running != 1) return 0;
     size_frame();
@@ -184,6 +185,7 @@ static int bridge_on(IUnknown *dev, HWND window, UINT w, UINT h, DXGI_FORMAT for
     g_out_w = g_render_w = w; g_out_h = g_render_h = h;
     wchar_t helper[MAX_PATH];
     setup_first(window, w, h);
+    room_send(0, 0);
     if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) { report_save("Pace could not start"); return 0; }
     wp_init();
     mo_init();

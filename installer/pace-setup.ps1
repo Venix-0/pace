@@ -95,7 +95,10 @@ try {
         }
 
         if ($XeSS -eq 'ask') {
-            Write-Host "`nIntel XeSS (about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card. Pace works without it."
+            $cards = "$((Get-CimInstance Win32_VideoController).Name)"
+            $intel = $cards -match 'Intel' -and $cards -notmatch 'NVIDIA|Radeon'   # not the processor's own next to another card
+            if ($intel) { Write-Host "`nIntel XeSS (about 101 MB) is what Pace uses on your Intel graphics card, for upscaling and 2x frame generation. Recommended." }
+            else { Write-Host "`nIntel XeSS (about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card. Pace works without it." }
             Write-Host 'Its licence: https://github.com/intel/xess/blob/main/LICENSE.txt'
             $XeSS = if ((Read-Host 'Download it from Intel and accept its licence? (y/n)') -match '^y') { 'yes' } else { 'no' }
         }

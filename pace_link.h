@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define LINK_MAGIC 0x45434150u   /* "PACE" */
-#define LINK_VERSION 3u
+#define LINK_VERSION 4u
 #define LINK_FRAMES 4u           /* the ring of frame records */
 
 #define LINK_MAP L"_link"
@@ -39,7 +39,7 @@ enum { LINK_UPSCALE = 1,   /* SCENE is render size with jitter: upscale it */
        LINK_CUT = 2,       /* no history: use nothing of earlier frames */
        LINK_NO_SCENE = 4   /* menu or loading: SCENE is a copy of FINAL, no camera, depth and motion are stale */ };
 enum { LINK_FSR, LINK_XESS };   /* Link::want_upscaler, upscaler */
-enum { LINK_GEN_AMD, LINK_GEN_XESS };   /* Link::want_generator, generator; the first is whichever DLL has AMD's name: AMD's own or NoExcuse */
+enum { LINK_GEN_AMD, LINK_GEN_XESS, LINK_GEN_NONE };   /* Link::want_generator, generator; the first is whichever DLL has AMD's name: AMD's own or NoExcuse; only wanted: NONE, nothing is loaded for it */
 enum { LINK_FG_OFF = 0, LINK_FG_AUTO = 6 };   /* Link::generate; 1..5 = that many generated frames per real one */
 
 typedef struct {   /* one frame, written before scene_ready / final_ready is raised for it */
@@ -59,11 +59,13 @@ typedef struct {
     uint32_t first_frame;          /* the first frame this helper handles (not 0 after a restart) */
     uint32_t want_upscaler;        /* FSR takes over if it cannot run */
     uint32_t want_generator;       /* the first takes over if it cannot run */
-    uint32_t pad0[19];
+    uint32_t want_render_w, want_render_h;   /* the largest render size to make room for; 0 the output size */
+    uint32_t pad0[17];
     /* the game, at any time */
     volatile uint32_t scene_ready, final_ready, quit;
     volatile uint32_t generate, vsync, limit_us;   /* limit_us: shortest time between two shown frames, 0 none */
-    uint32_t pad1[26];
+    volatile uint32_t steady;      /* even pacing */
+    uint32_t pad1[25];
     /* the helper */
     volatile uint32_t state, max_generate;   /* max_generate, before LINK_READY: 1 AMD's own frame generation, 6 NoExcuse, 1..5 XeSS,
                                                 0 none; XeSS may drop to 0 later */
@@ -73,7 +75,9 @@ typedef struct {
     volatile uint32_t upscale_gpu_us;        /* the upscaler's GPU time, same average */
     volatile uint32_t upscaler;              /* the one in use; may drop to LINK_FSR at any time */
     volatile uint32_t generator;             /* the one in use */
-    uint32_t pad2[24];
+    volatile uint32_t most_render_w, most_render_h;   /* before LINK_READY: larger frames are neither upscaled nor generated from */
+    volatile uint32_t vary_us;               /* by how much the time between two shown real frames changes, averaged over half a second */
+    uint32_t pad2[21];
     LinkFrame frame[LINK_FRAMES];            /* frame n in [n % LINK_FRAMES] */
 } Link;
 

@@ -3,18 +3,18 @@
 enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
-       S_PMAX, S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
+       S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
        S_CULLM, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_DEVRESET, S_X, S_Y, S_COUNT };
 static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
-static float g_ui_x, g_ui_y, g_ui_size, g_sp_slow;
+static float g_ui_x, g_ui_y, g_ui_size;
 static const struct { int id; const char *key; int *i; float *f; float start, lo, hi; } KEPT[] = {   // start: with no line in the file
     {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_UPSCALER, "upscaler", &g_upscaler, NULL, 0, 0, 1}, {S_NONE, "generator", &g_gen, NULL, 0, 0, 1}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
     {S_TARGET, "target", &g_target, NULL, 0, 0, 1000}, {S_CAP, "cap", &g_cap, NULL, 0, 0, 1000}, {S_PACING, "pacing", &g_pacing, NULL, 1, 0, 1},
-    {S_VSYNC, "vsync", &g_vsync, NULL, 0, 0, 1}, {S_MOTION, "motion", &g_motion, NULL, 0, 0, 2}, {S_NONE, "cull", &g_cull, NULL, CU_ON, CU_OFF, CU_SHOW},
+    {S_VSYNC, "vsync", &g_vsync, NULL, 0, 0, 1}, {S_MOTION, "motion", &g_motion, NULL, 0, 0, 2}, {S_NONE, "cull", &g_cull, NULL, CU_OFF, CU_OFF, CU_SHOW},
     {S_ANTILAG, "antilag", &g_antilag, NULL, 0, 0, 1}, {S_FPSC, "counter", &g_corner, NULL, 2, 0, 4}, {S_LATSHOW, "latency", &g_latshow, NULL, 0, 0, 1},
     {S_SCALE, "scale", NULL, &g_scale_pct, 32, 32, 99}, {S_MIP, "mip", NULL, &g_mip_extra, 0, -2, 2}, {S_CAMJIT, "camjit", &g_camjit, NULL, 1, 0, 1},
     {S_FILL, "rfill", &g_fill, NULL, 2, 0, 2}, {S_BUDGET, "budget", &g_mo_budget, NULL, 140, 20, 600}, {S_MINPX, "minpx", NULL, &g_mo_min_px, 6, 2, 24},
-    {S_STILL, "still", NULL, &g_mo_still_px, 0.03f, 0, 0.5f}, {S_REUSE, "reuse", &g_mo_keep, NULL, 1, 0, 1}, {S_PMAX, "pacemax", NULL, &g_sp_slow, 20, 0, 50},
+    {S_STILL, "still", NULL, &g_mo_still_px, 0.03f, 0, 0.5f}, {S_REUSE, "reuse", &g_mo_keep, NULL, 1, 0, 1},
     {S_LAT, "latcap", &g_short, NULL, 1, 0, 1}, {S_SIZE, "size", NULL, &g_ui_size, 100, 60, 150}, {S_NONE, "dev", &g_ui_dev, NULL, 0, 0, 1},
     {S_X, "x", NULL, &g_ui_x, 0.03f, 0, 0.95f}, {S_Y, "y", NULL, &g_ui_y, 0.06f, 0, 0.95f}};
 enum { NKEPT = sizeof KEPT / sizeof *KEPT };
@@ -43,13 +43,12 @@ static int om_on(int id, int k) { (void)id; (void)k; return g_mo_ok && !g_mo_off
 static int s_on(int id, int k) {   // k: a choice of it, -1 the whole row
     switch (id) {
     case S_MODE: return k <= M_NATIVE || g_size_ok;
-    case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() : !k || (unsigned)k <= pfg_most_generated() || ne_ready();
+    case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() || pfg_generation_left_out() : !k || (pfg_generation_left_out() && (k == 1 || g_gen)) || (unsigned)k <= pfg_most_generated() || ne_ready();
     case S_SCALE: return g_mode >= M_QUALITY && g_size_ok;
     case S_MOTION: return g_mo_ok;
     case S_ANTILAG: return al2_ready() && pfg_generator() != 1;
     case S_LATSHOW: return g_corner != 0;
     case S_PACING: return g_fg != 0;
-    case S_PMAX: return g_fg != 0 && g_pacing;
     case S_UPSCALER: return upscaler_ready(k);
     case S_ENGINE: return k < 0 || engine_file(k);
     case S_APPLY: return pfg_can_restart();
@@ -112,7 +111,6 @@ static void s_set(int id, float v) {
     case S_DEV: g_ui_dev = n != 0; menu_set_dev(n); break;
     case S_FILL: pfg_set_scope_outline(g_fill); break;
     case S_MINPX: g_mo_small_px = g_mo_min_px; break;
-    case S_PMAX: pfg_set_steady_max(g_sp_slow); break;
     case S_LAT: pfg_set_short_queue(g_short); break;
     case S_RESET: s_defaults(0); break;
     case S_DEVRESET: s_defaults(1); break;
@@ -164,11 +162,11 @@ const MenuItem ITEMS[] = {
     CHOICE(0, "engine", L"Engine", N_ENG, 0, s_on, 0, L"AMD 2x, NoExcuse up to 6x, Intel's XeSS 2x.") S_ENGINE},
     SLIDER(0, "target", L"Shown fps limit", 0, 360, 5, 0, L"%.0f fps", L"Screen", ne_on, MENU_LAZY, L"The most frames shown, and what Auto aims for. NoExcuse only.") S_TARGET},
     TOGGLE(0, "guards", L"Artifact guards", 1, ne_on, 0, L"Fewer halos on generated frames, a little more GPU time. NoExcuse only.") S_GUARDS},
-    TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Hands frames over at an even beat. Smoother, costs a little fps.") S_PACING},
+    TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Shows the frames at an even beat when Arma's are uneven. Costs no fps.") S_PACING},
     HEAD(0, L"PERFORMANCE"),
     SLIDER(0, "cap", L"Real fps limit", 0, 200, 1, 0, L"%.0f fps", L"None", NULL, MENU_LAZY, L"The most frames Arma itself renders. A steady limit looks smoother.") S_CAP},
     CHOICE(0, "motion", L"Motion vectors", N_MV, 0, s_on, 0, L"Full: all that moves. Weapon: only your gun. Camera: fastest, but things smear.") S_MOTION},
-    TOGGLE(0, "cull", L"Culling", 1, NULL, 0, L"Does not draw buildings that are fully hidden.") S_CULL},
+    TOGGLE(0, "cull", L"Culling", 0, NULL, 0, L"The graphics card skips buildings that are fully hidden. Rarely worth it.") S_CULL},
     TOGGLE(0, "antilag", L"Anti-Lag 2", 0, s_on, 0, L"AMD's input delay reduction. Helps most when the graphics card is the limit.") S_ANTILAG},
     HEAD(0, L"DISPLAY"),
     TOGGLE(0, "vsync", L"V-Sync", 0, s_on, 0, L"No tearing, more delay. Leave it off with FreeSync.") S_VSYNC},
@@ -196,7 +194,6 @@ const MenuItem ITEMS[] = {
     INFO(2, L"Positions", 4),
 
     HEAD(3, L"PACING"),
-    SLIDER(3, "pacemax", L"Most slowdown", 0, 50, 1, 20, L"%.0f %%", NULL, s_on, 0, L"How much frame rate even pacing may give up when Arma's frames are very uneven.") S_PMAX},
     TOGGLE(3, "latcap", L"Short queue", 1, NULL, 0, L"Arma waits for the GPU before the next frame: less delay. Off: maybe more fps, more delay.") S_LAT},
     HEAD(3, L"FRAME TIMES"),
     {NULL, L"", NULL, 3, MENU_GRAPH, 0, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 0},
@@ -284,7 +281,6 @@ static int menu_start(DXGI_FORMAT format) {   // once the helper runs
     g_nitems = sizeof ITEMS / sizeof *ITEMS;
     pfg_set_scope_outline(g_fill);
     pfg_set_short_queue(g_short);
-    pfg_set_steady_max(g_sp_slow);
     int ok = menu_init(g_dev, g_ctx, g_out_w, g_out_h, format, ITEMS, g_nitems, N_TABS, sizeof N_TABS / sizeof *N_TABS, panel_header, panel_moved, g_ui_x, g_ui_y, g_ui_size / 100, g_ui_dev);
     menu_set_key(VK_F11, L"F11");   // Arma's F1 to F10 pick squad members
     menu_set_fps_counter(g_corner);

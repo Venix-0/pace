@@ -186,16 +186,16 @@ static void engine_pick(int which) {
     g_gen = which >= 2 ? which - 1 : 0;
     pfg_set_generator((unsigned)g_gen);
     ini_put(&g_ini, "engine", which >= 2 || which == ne_placed() ? NULL : which ? "1" : "0");   // NULL also takes back a choice that still waits
-    if (which == runs || which == was) return;
+    if (which == runs || which == was || pfg_generation_left_out()) return;   // off: when it is turned on
     g_restart = pfg_can_restart();
     g_log("Pace: frame generation by %s %s", ENGINE_NAME[which], g_restart ? "now" : "from the next start of the game");
 }
 static void fg_apply(int was) {
     pfg_set_generated((uint32_t)g_fg);
     // AMD's own shows 2x, XeSS what the card allows; NoExcuse more on a Radeon
-    if (g_fg > 1 && (g_gen ? (unsigned)g_fg > pfg_most_generated() && ne_ready() : ne_in() || ne_ready())) engine_pick(1);
+    if (g_fg > 1 && (pfg_generation_left_out() ? !g_gen && !ne_in() && ne_ready() : g_gen ? (unsigned)g_fg > pfg_most_generated() && ne_ready() : ne_in() || ne_ready())) engine_pick(1);
     ne_config();
-    if (g_fg != was && ne_in()) g_restart = pfg_can_restart();   // to read its file
+    if (g_fg != was && (ne_in() || (g_fg && pfg_generation_left_out()))) g_restart = pfg_can_restart();   // to read its file; to load it at all
     limit_send();
 }
 
@@ -208,8 +208,14 @@ static void choices_send(void) {
     limit_send();
     mode_apply();
 }
+static void room_send(UINT w, UINT h) {   // for what the mode wants, and what Arma renders now. Without a way to ask Arma its own Sampling decides
+    if (g_size_ok) { w = max(w, (UINT)lroundf((float)g_out_w * share())); h = max(h, (UINT)lroundf((float)g_out_h * share())); }
+    else { w = g_out_w; h = g_out_h; }
+    pfg_expect_size(min(w + 8, g_out_w), min(h + 8, g_out_h));   // Arma rounds
+}
 static void helper_switch(void) {
     g_restart = 0;
+    room_send(g_render_w, g_render_h);
     int r = pfg_restart();
     if (r < 0) { g_log("Pace: the new helper did not start - off until the game restarts"); pace_off(); }
     if (r <= 0) return;
