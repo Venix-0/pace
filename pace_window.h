@@ -113,6 +113,7 @@ static int hand_over(ID3D11Resource *bb) {   // 0: the bridge is off now
     if (g_restart && g_running == 1) helper_switch();
     if (g_running != 1) return 0;
     size_frame();
+    auto_scale();
     if (g_fsr_on) {   // the next frame's
         pfg_next_jitter(&g_jx, &g_jy);
         if (!g_camjit) g_jx = g_jy = 0;

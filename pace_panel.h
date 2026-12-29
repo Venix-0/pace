@@ -26,6 +26,7 @@ int menu_init(ID3D11Device *dev, ID3D11DeviceContext *ctx, UINT w, UINT h, DXGI_
 void menu_frame(ID3D11Resource *backbuffer, HWND game);
 void menu_set_key(int vk, const wchar_t *name);
 void menu_set_scale(float s);
+void menu_set_there(int (*there)(const MenuItem *t, int k));   // whether a row (k: -1) or a choice of it is to be seen at all; NULL: all
 void menu_touch(void);                            // something it shows has changed
 void menu_set_dev(int on);
 int menu_dev_on(void);

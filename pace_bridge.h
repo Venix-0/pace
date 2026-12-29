@@ -49,6 +49,9 @@ void pfg_set_steady(int on);            // even pacing
 
 // Figures
 void pfg_pacing_stats(double *work, double *shown, double *vary);   // the last logged window: frame time, hand-over interval, its change; ms
+// The frame before the last, ms: from its start until the game's GPU had done it; the part of that after the game's own work,
+// without the upscaler's; how long the game did nothing; since the one before it. 0: not known (yet, no scene, Short queue off)
+int pfg_frame_load(double *busy, double *after, double *wait, double *every);
 void pfg_set_upscaler(unsigned which);   // 0 FSR, 1 XeSS; from the next helper on. FSR takes over for one that cannot run
 const wchar_t *pfg_upscaler_name(void);  // the one in use
 void pfg_set_generator(unsigned which);  // 0 AMD's DLL or NoExcuse's in its place, 1 XeSS; likewise

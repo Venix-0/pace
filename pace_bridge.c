@@ -433,6 +433,39 @@ static void wait_own_gpu(uint32_t count) {   // until the game's GPU has done th
     while (ID3D11Fence_GetCompletedValue(g_f[F_FINAL]) < count && (left = end - ms_now()) > 0) WaitForSingleObject(g_ev_gpu, (DWORD)left + 1);
 }
 
+// ---- When the game's GPU was done with each frame, for Auto render scale: the game's thread only waits for the frame before, so
+// it does not see this. A thread that sleeps until the fence gets there; started when first asked for
+static struct { HANDLE thread, reached; volatile LONG on, end; volatile LONG64 at[8]; } g_done;   // at: ms_now * 1000, by the fence's value
+static DWORD WINAPI done_watch(void *unused) {
+    (void)unused;
+    UINT64 seen = 0;
+    while (WaitForSingleObject(g_done.reached, INFINITE) == WAIT_OBJECT_0 && !g_done.end) {
+        LONG64 now = (LONG64)(ms_now() * 1000);
+        UINT64 v = ID3D11Fence_GetCompletedValue(g_f[F_FINAL]);
+        if (v == UINT64_MAX) break;   // the graphics card is lost
+        if (v > seen + 8 || v < seen) seen = v - 1;
+        while (seen < v) InterlockedExchange64(&g_done.at[++seen % 8], now);
+    }
+    return 0;
+}
+static void done_ask(uint32_t count) {   // before the GPU gets there
+    if (!g_done.on) return;
+    if (!g_done.thread) {
+        g_done.end = 0;
+        g_done.reached = CreateEventW(NULL, FALSE, FALSE, NULL);
+        g_done.thread = CreateThread(NULL, 0, done_watch, NULL, 0, NULL);
+        if (g_done.thread) SetThreadPriority(g_done.thread, THREAD_PRIORITY_HIGHEST);
+    }
+    InterlockedExchange64(&g_done.at[count % 8], 0);
+    ID3D11Fence_SetEventOnCompletion(g_f[F_FINAL], count, g_done.reached);
+}
+static void done_close(void) {   // before the fences go
+    g_done.end = 1;
+    if (g_done.thread) { SetEvent(g_done.reached); WaitForSingleObject(g_done.thread, INFINITE); CloseHandle(g_done.thread); }
+    if (g_done.reached) CloseHandle(g_done.reached);
+    g_done.thread = g_done.reached = NULL;
+}
+
 // ---- The just-in-time start. A frame that is ready before the helper takes it is old by the time it is shown: start it that
 // much later instead. The helper takes frames at a beat of its own (the screen, a limit, its GPU work); 'early' is how long
 // before that a frame would have been ready had it not been held. The hold is the longest one for which the last frames
@@ -528,6 +561,7 @@ static struct {
     Lead lead;
     double jit_hold, jit_wait;   // sums for the log
     unsigned jit_frames;
+    double busy, after, every, wait, was_start, was_given, was_every;   // for pfg_frame_load: the frame before this one
 } g_pace;
 static struct { double work, work_vary, shown, shown_vary, last_work, last_shown; unsigned n, steps; } g_sum;
 static double g_stat[3];
@@ -787,6 +821,7 @@ void pfg_hand_over(ID3D11Resource *backbuffer) {
         frame_record(LINK_NO_SCENE, g_w, g_h);
     }
     ID3D11DeviceContext4_Signal(g_ctx, g_f[F_FINAL], g_frame + 1);
+    done_ask(g_frame + 1);
     ID3D11DeviceContext4_Flush(g_ctx);
 
     double ready = ms_now(), work = ready - g_pace.start;
@@ -794,9 +829,15 @@ void pfg_hand_over(ID3D11Resource *backbuffer) {
     give_frame();
     double given = ms_now();
     if (follows) pacing_log(work, given - g_pace.given);
+    double every = follows ? given - g_pace.given : 0;
     g_pace.given = given;
 
     if (g_latency_cap) wait_own_gpu(g_frame);
+    double done = g_done.on && g_latency_cap ? (double)InterlockedCompareExchange64(&g_done.at[g_frame % 8], 0, 0) / 1000 : 0;   // the frame before
+    g_pace.every = done > 0 ? g_pace.was_every : 0;
+    g_pace.busy = done - g_pace.was_start; g_pace.after = done - g_pace.was_given;
+    g_pace.wait = g_pace.every - (g_pace.was_given - g_pace.was_start);
+    g_pace.was_start = g_pace.start; g_pace.was_given = given; g_pace.was_every = every;
     int on_time = link_wait_presented(g_frame);
     if (!on_time) g_timeouts++;
 
@@ -832,6 +873,7 @@ void pfg_stop(void) {
     if (!g_dev) return;
     g_active = 0;
     if (g_helper) link_end_helper();
+    done_close();
     link_close();
     close_window(&g_child);
     for (int i = 0; i < P_COUNT; i++) { DROP(g_uav[i]); DROP(g_srv[i]); DROP(g_t[i]); }
@@ -957,6 +999,12 @@ void pfg_set_base_cap(float ms) { g_cap = ms > 0 ? ms : 0; }
 void pfg_set_short_queue(int on) { g_latency_cap = on != 0; }
 void pfg_set_steady(int on) { g_steady = on != 0; if (g_link) link_set(&g_link->steady, (uint32_t)g_steady); }
 void pfg_pacing_stats(double *work, double *shown, double *vary) { *work = g_stat[0]; *shown = g_stat[1]; *vary = pfg_running() && g_link->vary_us ? g_link->vary_us / 1000.0 : g_stat[2]; }
+int pfg_frame_load(double *busy, double *after, double *wait, double *every) {
+    g_done.on = 1;
+    *busy = g_pace.busy; *wait = g_pace.wait; *every = g_pace.every;
+    *after = g_pace.after - (g_link ? g_link->upscale_gpu_us / 1000.0 : 0);
+    return pfg_running() && g_pace.every > 0;
+}
 double pfg_screen_rate(HWND window) { return screen_rate(window); }
 double pfg_refresh(void) { return g_refresh > 0 ? 1000 / g_refresh : 0; }
 unsigned pfg_most_generated(void) { return g_link ? g_link->max_generate : 0; }

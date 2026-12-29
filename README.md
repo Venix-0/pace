@@ -28,7 +28,8 @@ Arma 3 has neither FSR, XeSS nor frame generation of its own. Pace adds them wit
 - **Frame generation**: AMD's or Intel's XeSS at 2x, or 3x to 6x with the optional NoExcuse-FG.
 - **Motion vectors for what moves**: people, vehicles, swaying plants and the weapon in your hands, not only the camera.
 - **Sharp weapon and sights**: guns, scopes and reticles are drawn again at full resolution over the upscaled picture.
-- **Low latency**: a short render queue, frames started just in time and AMD Anti-Lag 2.
+- **Low latency**: a short render queue, frames started just in time, and AMD Anti-Lag 2, NVIDIA Reflex or Intel Xe Low Latency, by your card.
+- **A menu for your card**: it only shows what your graphics card can run and what is installed.
 - **Even pacing**: frames come at a steady beat, even when Arma's frame times jump. The helper does the waiting, so it costs no fps.
 - **Sets itself up**: the first start picks the upscaler, the mode and frame generation for your graphics card and screen.
 - **Performance overlay** with real fps, shown fps and latency.
@@ -81,7 +82,7 @@ No Arma mod is needed: there is nothing to load in the launcher, and servers do 
 
 ## Install, update, remove
 
-1. Download `Pace-1.2.2.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
+1. Download `Pace-1.2.3.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
 2. Close Arma 3 and run `Install.bat`. It finds the game by itself.
 3. Turn BattlEye off in the Arma 3 Launcher, start the game and press **F11**.
 
@@ -131,18 +132,22 @@ With no settings saved yet, Pace picks these by itself. Everything else starts a
 |---|---|
 | Mode | *Quality*. *Balanced* or *Perf* if that is too many pixels for the card, for example an RX 6600 or RTX 3060 at 3440 × 1440. |
 | Upscaler | *FSR* on Radeon cards. *XeSS* on others, if it is installed. |
-| Engine | *XeSS* on Intel cards, if it is installed. *AMD* on others. |
+| Engine | *XeSS* on Intel cards, if it is installed. *FSR* on others. |
 | Multiplier | *2x*. *Off* on screens below 100 Hz, because 2x leaves the game half the screen's rate: 30 real fps at 60 Hz. |
 
 Only the RX 9060 XT is measured. The other cards are placed around it by their speed class.
 
-### Upscaling
+The menu only shows what your graphics card can run and what is installed, so yours can have fewer rows and choices than the tables here. To add XeSS or NoExcuse-FG, run `Install.bat` again.
+
+### Picture
 
 | Setting | Default | What it does |
 |---|---|---|
 | Mode | Quality | How large Arma renders the 3D world. *Native* keeps full size and only smooths edges. The other modes render smaller, and the upscaler rebuilds the picture. |
-| Upscaler | FSR | *FSR* or *XeSS*. XeSS is greyed out if it is not installed. The picture holds for a second while it changes. |
+| Upscaler | FSR | *FSR* or *XeSS*. The picture holds for a second while it changes. |
 | Sharpness | 66 % | Sharpens the finished picture. Too much makes leaves and wires shimmer. |
+| Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
+| Auto render scale | Off | The real fps to keep. While the graphics card cannot, Arma renders smaller than the mode says. The line under it says what the limit is. See [below](#auto-render-scale). |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pixels-dark.svg">
@@ -154,25 +159,23 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 | Setting | Default | What it does |
 |---|---|---|
 | Multiplier | 2x | Frames shown for each real one: Off, 2x to 6x, or Auto. On a Radeon, more than 2x needs NoExcuse-FG and switches to it by itself. |
-| Engine | AMD | *AMD*: 2x. *NoExcuse*: up to 6x. *XeSS*: 2x. A greyed one is not installed. The picture holds for a second when it changes. |
+| Engine | FSR | *FSR*: AMD's, 2x, on any card. *NoExcuse*: up to 6x, on Radeon cards from the RX 6000 on. *XeSS*: 2x, on Intel's own cards up to 4x. The picture holds for a second when it changes. |
+| Even pacing | On | Shows frames at an even beat when Arma's are uneven. Costs no fps. |
 | Shown fps limit | Screen | The most frames shown, and what Auto aims for. NoExcuse only. |
 | Artifact guards | set by NoExcuse | Fewer halos on generated frames for a little more graphics card time. NoExcuse only. |
-| Even pacing | On | Shows frames at an even beat when Arma's are uneven. Costs no fps. |
 
-### Performance
+### Delay and limits
 
 | Setting | Default | What it does |
 |---|---|---|
+| Anti-Lag 2 (AMD),<br>NVIDIA Reflex,<br>Xe Low Latency (Intel) | Off | Less input delay, by the card's own maker. Helps most when the graphics card is the limit. With the XeSS engine Xe Low Latency is on by itself, on any card, in place of the others. It only comes with that engine. Reflex has not been tested on a real card yet. |
 | Real fps limit | None | The most frames Arma itself renders. With AMD's frame generation on and no limit set, Pace uses the screen's refresh rate divided by the multiplier. |
-| Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
-| Culling | Off | The graphics card skips buildings that are fully hidden. Rarely worth it, see [below](#culling). |
-| Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. Off with XeSS frame generation, which brings its own. |
+| V-Sync | Off | No tearing, more delay. Leave it off with FreeSync. |
 
-### Display
+### Overlay and menu
 
 | Setting | Default | What it does |
 |---|---|---|
-| V-Sync | Off | No tearing, more delay. Leave it off with FreeSync. |
 | Performance overlay | Top right | Real and shown fps, in a corner of your choice. |
 | Show latency | Off | Adds the time from input to picture to the overlay, without the screen's own delay. |
 | Panel size | 100 % | Size of the menu. Drag its title to move it. |
@@ -260,6 +263,16 @@ FSR and XeSS build a sharp picture from several small ones. For that they need f
 
 **FSR or XeSS.** In tests on the RX 9060 XT, FSR was closer to a full-size picture while the camera moved, and XeSS while it stood still. At 3440 × 1440 XeSS took 3.8 ms of graphics card time a frame, FSR 2.9 ms.
 
+### Auto render scale
+
+Set it to the real fps you want to keep, for example 60. When the graphics card is what holds Arma back, Pace makes the render size smaller in up to two steps, to 76 % and 56 % of the mode's pixels, and goes back when there is room again.
+
+- **It only helps when the graphics card is the limit.** In a big city that is mostly the processor. Pace sees the difference and leaves the size alone. If a smaller size brings nothing, it is taken back.
+- **Each change stops the picture for a moment**, about 25 to 100 ms on the test PC. So Pace waits some seconds before a change, and longer each time it went back up too early.
+- *Ultra* is already the smallest size the upscalers take, so it has no steps. It needs *Short queue* on the Dev tabs, which is on by default.
+
+In a test with too much work for the graphics card it went from 36 to 60 real fps. It has not been tried in Arma yet.
+
 ### Motion vectors
 
 For anything that stands still, the camera's movement and the depth say where a pixel was. People, vehicles, plants and your weapon move by themselves, and without their own vectors they would smear.
@@ -309,8 +322,10 @@ A frame that is finished early and then waits in a queue is old when you see it.
 |---|---|
 | **Short queue** | Arma waits for the graphics card before it starts another frame, so frames do not pile up. |
 | **Just-in-time start** | Pace measures how long finished frames wait and starts the next one that much later, so it uses newer input. |
-| **Anti-Lag 2** | AMD's driver holds the processor back right before the game reads your input. |
+| **Anti-Lag 2, Reflex** | AMD's or NVIDIA's driver holds the processor back right before the game reads your input. |
 | **Even pacing** | Arma's frame times jump, above all in cities. The helper shows early frames a little later, at a beat just under their average. Arma works on its next frame meanwhile, so this costs no frame rate, only a little delay. Not used above about 80 real fps. |
+
+After a slow stretch, AMD's frame generation can hold the game at the slow rate although it could be faster again. Pace sets its pacing so that it lets go: in tests between 28 and 51 real fps that gave 5 to 22 ms less delay with uneven frames, and up to 19 % more real fps.
 
 The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
 
@@ -342,7 +357,7 @@ Frame generation that is off is not loaded until you turn it on. The 3.1 version
 
 ### Culling
 
-Off by default. Arma is mostly limited by the processor, and this only saves work for the graphics card: in play it skipped 0 to 2 draws a frame.
+Off by default, in the menu under **Dev**, **Tests**. Arma is mostly limited by the processor, and this only saves work for the graphics card: in play it skipped 0 to 2 draws a frame.
 
 Pace can skip large buildings that are completely hidden. The test is made in the same frame it is used in, so nothing is hidden because of an old result:
 
@@ -418,7 +433,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_bridge.c` | pictures for the helper, sharpening, pacing |
 | `pace_link.h`, `pace_link_game.h` | the link between the two parts, starting and replacing the helper |
 | `pace_settings.h`, `pace_choices.h`, `pace_store.h`, `pace_panel.c` | settings and the F11 menu |
-| `pace_antilag.h` | Anti-Lag 2 |
+| `pace_antilag.h`, `pace_reflex.h` | Anti-Lag 2 and NVIDIA Reflex |
 | `pace_setup.h`, `pace_report.h` | first start, test report |
 | `pace_shot.h` | *Save FSR picture* |
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
@@ -433,10 +448,11 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 - **Venix**: Pace.
 - **AMD**: FSR, frame generation and Anti-Lag 2.
 - **Intel**: XeSS and Xe Low Latency.
+- **NVIDIA**: Reflex.
 - **versodv**: [NoExcuse-FG](https://github.com/versodv/NoExcuse-FG).
 
-Neither AMD, Intel nor versodv is involved in Pace.
+Neither AMD, Intel, NVIDIA nor versodv is involved in Pace.
 
-Pace is under the [MIT licence](LICENSE). AMD's parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+Pace is under the [MIT licence](LICENSE). AMD's and NVIDIA's parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 Not affiliated with or endorsed by Bohemia Interactive. Arma 3 is a trademark of Bohemia Interactive a.s.

@@ -127,6 +127,7 @@ static int report_save(const char *why) {
     report_put(&o, "Screen: %ux%u, %.0f Hz; Arma renders %ux%u\r\n", g_out_w, g_out_h, pfg_refresh(), g_render_w, g_render_h);
     report_put(&o, "Running: upscaling %ls %s, frame generation %s %s\r\n", pfg_upscaler_name(), MODE[g_mode].name, engine_name(), FG_WORD[g_fg]);
     report_put(&o, "Installed: NoExcuse %s, XeSS %s\r\n", engine_file(1) ? "yes" : "no", upscaler_ready(1) && engine_file(2) ? "yes" : "no");
+    report_put(&o, "Low latency: %s %s\r\n", latency_name(), latency_on() ? "on" : latency_ready() ? "off" : "not there");
     put_rates(&o);
     report_put(&o, "\r\n---- panel.ini\r\n%s\r\n", g_ini.text ? g_ini.text : "");
     put_log(&o, L"pfg_helper.log", NULL, 120);

@@ -76,6 +76,7 @@ static void menu_show(ID3D11Resource *bb) {   // the menu goes onto the finished
         since = now; frames = 0; shown = all;
     }
     menu_set_warning(g_fg == 5 ? L"Warning: 6x can significantly reduce native fps and add lots of latency." : NULL);
+    texts_update();
     menu_frame(bb, g_window);
 }
 

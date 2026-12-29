@@ -950,8 +950,11 @@ static bool amd_swapchain(HWND window, DXGI_SWAP_CHAIN_DESC1 &d, IDXGIFactory2 *
         if (r != FFX_API_RETURN_OK) ffx.DestroyContext(&generator, nullptr);
         else {
             /* AMD's pacing threads spin for a whole core by default. Sleeping up to two timer ticks before the moment paces
-               as evenly for half of that; one tick, the least possible, makes it miss and stall. */
-            FfxApiSwapchainFramePacingTuning t = {0.1f, 0.1f, true, 2, true};
+               as evenly for half of that; one tick, the least possible, makes it miss and stall.
+               The second value: by how much of their variance the frames are shown sooner than their average says. With AMD's 0.1
+               the pacing holds the game at its own average after a slow stretch and never gets out: at 28 fps 6 % of the frame
+               rate and 22 ms of delay (start_test 19). Even frames have no variance and stay as they are. */
+            FfxApiSwapchainFramePacingTuning t = {0.1f, 0.6f, true, 2, true};
             ffxConfigureDescFrameGenerationSwapChainKeyValueDX12 k = {{FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_KEYVALUE_DX12, nullptr},
                                                                       FFX_API_CONFIGURE_FG_SWAPCHAIN_KEY_FRAMEPACINGTUNING, 0, &t};
             if (ffx.Configure(&fg_swapchain, &k.header) != FFX_API_RETURN_OK) say("the pacing threads keep spinning: tuning refused");

@@ -38,6 +38,66 @@ static void press(int vk) { t_key = vk; menu_frame((ID3D11Resource *)bb, t_fg); 
 static void mouse_to(float x, float y, int down) { ui_raw = 1; RAWINPUT r = {0}; r.header.dwType = RIM_TYPEMOUSE; float ms = BH / 1080.0f; menu_frame((ID3D11Resource *)bb, t_fg); r.data.mouse.lLastX = (LONG)((x - ui_vx) / ms); r.data.mouse.lLastY = (LONG)((y - ui_vy) / ms); menu_raw_input(&r); CHECK(!r.data.mouse.lLastX, "the game saw the mouse"); menu_frame((ID3D11Resource *)bb, t_fg);
     memset(&r, 0, sizeof r); r.header.dwType = RIM_TYPEMOUSE; r.data.mouse.usButtonFlags = down ? RI_MOUSE_LEFT_BUTTON_DOWN : RI_MOUSE_LEFT_BUTTON_UP; menu_raw_input(&r); menu_frame((ID3D11Resource *)bb, t_fg); }
 static void click(const char *key, int value) { for (int k = 0; k < ui_nbtn; k++) if (ui_btn[k].item >= 0 && ui_it[ui_btn[k].item].key && !strcmp(ui_it[ui_btn[k].item].key, key) && ui_btn[k].value == value) { float x = ui_x + (ui_btn[k].r.left + ui_btn[k].r.right) / 2.f, y = ui_y + (ui_btn[k].r.top + ui_btn[k].r.bottom) / 2.f; mouse_to(x, y, 1); mouse_to(x, y, 0); return; } CHECK(0, "no button %s %d", key, value); }
+// A driver of NVIDIA's for Reflex: what was asked of it
+static int rx_inits, rx_sets, rx_sleeps, rx_is_on, rx_fail;
+static int rx_init(void) { rx_inits++; return 0; }
+static int rx_set(IUnknown *d, RxMode *m) { if (!d || m->version != (44 | 1 << 16) || m->boost || m->markers || m->min_interval_us) return -5; rx_sets++; rx_is_on = m->low_latency; return 0; }
+static int rx_sleep(IUnknown *d) { rx_sleeps++; return d ? rx_fail : -5; }
+static void *rx_query(UINT32 id) { return id == 0x0150e828 ? (void *)rx_init : id == 0xac1ca9e0 ? (void *)rx_set : id == 0x852cd1d2 ? (void *)rx_sleep : NULL; }
+static void reflex_test(void) {
+    int before = g_antilag, gen = g_gen; const wchar_t *gpu = s_gpu;
+    s_gpu = L"NVIDIA GeForce RTX 3060"; g_gen = 0; pfg_set_generator(0); g_antilag = 0; memset(&g_rx, 0, sizeof g_rx); g_rx.query = rx_query;
+    for (int i = 0; i < 5; i++) latency_tick();
+    CHECK(!rx_inits && !rx_sleeps, "Reflex runs without being asked");
+    CHECK(s_on(S_ANTILAG, -1) && !strcmp(latency_name(), "NVIDIA Reflex") && !latency_on(), "Reflex cannot be picked");
+    s_set(S_ANTILAG, 1); for (int i = 0; i < 100; i++) latency_tick();
+    CHECK(rx_inits == 1 && rx_is_on && rx_sleeps == 100 && rx_sets == 2 && latency_on(), "Reflex on: %d inits, %d sets, %d sleeps in 100 frames", rx_inits, rx_sets, rx_sleeps);
+    pfg_set_generator(1); for (int i = 0; i < 10; i++) latency_tick();   // XeSS frame generation has its own in the helper
+    CHECK(!rx_is_on && rx_sleeps == 100 && latency_on() && !s_on(S_ANTILAG, -1) && s_get(S_ANTILAG) == 1, "two of them at once: %d sleeps", rx_sleeps);
+    { int fg = g_fg; wchar_t o[64]; g_fg = 0; latency_tick(); s_info(S_ANTILAG, o, 64); CHECK(rx_sleeps == 100 && latency_on() && wcsstr(o, L"XeSS engine"), "the helper keeps its own on with the multiplier off"); g_fg = fg; }   // xefg_begin sleeps either way
+    { ID3D11Device *d = g_dev; pfg_set_generator(0); g_dev = NULL; latency_tick(); g_dev = d; CHECK(g_rx.state == 1 && rx_sleeps == 100, "no device for a moment turns Reflex off for good"); }
+    pfg_set_generator(0); latency_tick(); CHECK(rx_is_on && rx_sleeps == 101, "Reflex after XeSS frame generation");
+    s_set(S_ANTILAG, 0); latency_tick(); CHECK(!rx_is_on && rx_sleeps == 101, "Reflex off");
+    s_set(S_ANTILAG, 1); rx_fail = -1; for (int i = 0; i < 10; i++) latency_tick();
+    CHECK(rx_sleeps == 102 && !rx_is_on && !latency_on(), "Reflex goes on although it fails: %d sleeps", rx_sleeps);
+    memset(&g_rx, 0, sizeof g_rx); s_gpu = gpu; g_antilag = before; g_gen = gen; pfg_set_generator((unsigned)gen);
+}
+static int seen(const char *key, int k) { const MenuItem *t = &ui_it[row(key)]; return there(t, -1) && there(t, k); }
+// Every kind of card, with everything installed and with nothing: only what it can run is there, and the keys get to nothing else
+static void cards_test(void) {
+    static const struct { const wchar_t *gpu; int ne, most; char lat; const char *pic; } C[] = {
+        {L"AMD Radeon RX 9060 XT", 1, 6, 'A', "amd"}, {L"AMD Radeon RX 6600", 1, 6, 'A', 0}, {L"AMD Radeon RX 5700 XT", 0, 1, 'A', 0}, {L"NVIDIA GeForce RTX 3060", 0, 1, 'N', "nvidia"},
+        {L"NVIDIA GeForce RTX 5060", 0, 1, 'N', 0}, {L"NVIDIA GeForce RTX 4060 Laptop GPU", 0, 1, 'N', 0}, {L"NVIDIA GeForce GTX 1660 SUPER", 0, 1, 'N', 0}, {L"Intel(R) Arc(TM) B580 Graphics", 0, 3, 'X', "intel"},
+        {L"Intel(R) UHD Graphics 770", 0, 3, 'X', 0}, {L"Some Other Card", 0, 1, 0, 0}};
+    static const char *const F[] = {"libxess.dll", "libxess_fg.dll", "libxell.dll", "amd_fidelityfx_framegeneration_dx12.dll.noexcuse"};
+    const wchar_t *was = s_gpu; int gen = g_gen, up = g_upscaler, fg = g_fg, dev_was = ui_dev; unsigned most = s_max; wchar_t p[MAX_PATH], q[MAX_PATH];
+    _snwprintf(p, MAX_PATH, L"%ls\\Pace\\fg_mfg_on.txt", g_dir); _snwprintf(q, MAX_PATH, L"%ls\\Pace\\keep.txt", g_dir); int marker = MoveFileW(p, q);
+    menu_set_dev(1);
+    for (int all = 1; all >= 0; all--) for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+        for (int i = 0; i < 4; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, F[i]); if (all) { FILE *f = _wfopen(p, L"wb"); fputc('1', f); fclose(f); } else DeleteFileW(p); }
+        g_eng.known = 0; s_gpu = C[c].gpu; s_max = 1; g_upscaler = g_gen = 0; g_fg = 1; pfg_set_generator(0); memset(&g_rx, 0, sizeof g_rx); g_rx.query = rx_query; rx_fail = 0; ui_dirty = 1; menu_show((ID3D11Resource *)bb);
+        int n = C[c].ne && all, x = C[c].lat == 'X', m = all ? C[c].most : 1;
+        #define THERE(key, k, want) CHECK(seen(key, k) == (want), "%ls, %s: %s %d is %s", s_gpu, all ? "all files" : "no files", key, k, (want) ? "missing" : "there")
+        THERE("upscaler", 0, 1); THERE("upscaler", 1, all != 0);
+        THERE("engine", 0, 1); THERE("engine", 1, n); THERE("engine", 2, all != 0);
+        for (int k = 0; k < 7; k++) THERE("fg", k, k <= m);
+        THERE("target", -1, n); THERE("guards", -1, n); THERE("tearfree", -1, n); THERE("lines", -1, n); CHECK(tab_there(4) == n, "%ls: the NoExcuse tab", s_gpu);
+        THERE("antilag", -1, C[c].lat == 'A' ? al2_ready() : C[c].lat == 'N' || (x && all));
+        CHECK(!C[c].lat || !wcscmp(g_lat_label, C[c].lat == 'A' ? L"Anti-Lag 2" : x ? L"Xe Low Latency" : L"NVIDIA Reflex"), "%ls: %ls", s_gpu, g_lat_label);
+        for (int own = 1; own <= 1; own++) { pfg_set_generator((unsigned)own); CHECK(seen("antilag", -1) && !s_on(S_ANTILAG, -1) && s_get(S_ANTILAG) == 1, "%ls: engine %d's own low latency", s_gpu, own); } pfg_set_generator(0);
+        for (int i = 0; i < ui_n; i++) if (ui_it[i].type == MENU_HEAD && there(&ui_it[i], -1)) { int k = i + 1; while (k < ui_n && ui_it[k].page == ui_it[i].page && ui_it[k].type != MENU_HEAD && !there(&ui_it[k], -1)) k++; CHECK(k < ui_n && ui_it[k].type != MENU_HEAD && ui_it[k].page == ui_it[i].page, "%ls: nothing under %ls", s_gpu, ui_it[i].label); }
+        first_row(); set_tab(1); for (int i = 0; i < 80; i++) { press(VK_DOWN); CHECK(ui_cur == -2 || ui_item_on(&ui_it[ui_cur], -1), "%ls: the keys reach a hidden row", s_gpu); }
+        set_cur(-2); for (int i = 0; i < 6; i++) { press(VK_RIGHT); CHECK(tab_there(ui_tab), "%ls: an empty tab", s_gpu); } CHECK(ui_tab == 5, "%ls: the last tab", s_gpu); for (int i = 0; i < 6; i++) press(VK_LEFT); CHECK(ui_tab == 1, "%ls: the first tab", s_gpu);
+        g_upscaler = 1; g_gen = 1; CHECK(seen("upscaler", 1) && seen("engine", 2), "%ls: the saved pick is not to be seen", s_gpu); g_upscaler = g_gen = 0;
+        if (all && C[c].pic) { char f[64]; g_upscaler = g_gen = x; pfg_set_generator((unsigned)g_gen); s_max = (unsigned)m; g_keep = 60; g_look = (AutoLook){22, 1, 0, 21, 0}; g_look_goal = 16.7; set_cur(row("mode")); menu_set_dev(0); ui_dirty = 1; menu_show((ID3D11Resource *)bb); sprintf(f, "build/pt/%s.ppm", C[c].pic); save(f); menu_set_dev(1); g_keep = 0; g_look = (AutoLook){0}; }
+    }
+    // a slider that is on brings its line; without it the line is gone
+    CHECK(!s_there(&ui_it[row("autoscale") + 1], -1), "the limit's line without the slider");
+    { int mode = g_mode; g_keep = 60; g_mode = 2; g_short = 1; CHECK(s_there(&ui_it[row("autoscale") + 1], -1), "no line about the limit"); g_mode = 5; CHECK(!s_there(&ui_it[row("autoscale") + 1], -1), "a line about the limit at the smallest size"); g_mode = 0; CHECK(!s_there(&ui_it[row("autoscale") + 1], -1), "a line about the limit with Mode off"); g_mode = mode; g_keep = 0; }
+    for (int i = 0; i < 4; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, F[i]); DeleteFileW(p); }
+    if (marker) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\fg_mfg_on.txt", g_dir); MoveFileW(q, p); }
+    memset(&g_rx, 0, sizeof g_rx); g_eng.known = 0; s_gpu = was; g_gen = gen; g_upscaler = up; g_fg = fg; s_max = most; pfg_set_generator((unsigned)gen); menu_set_dev(dev_was);
+}
 int main(int ac, char **av) {
     setvbuf(stdout, NULL, _IONBF, 0); if (ac > 2) { BW = atoi(av[1]); BH = atoi(av[2]); } g_log = tlog;
     GetCurrentDirectoryW(MAX_PATH, g_dir); wcscat(g_dir, L"\\build\\pt"); CreateDirectoryW(g_dir, NULL); wchar_t p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%ls\\Pace", g_dir); CreateDirectoryW(p, NULL);
@@ -77,7 +137,7 @@ int main(int ac, char **av) {
     printf("%d settings, %d values set and read back\n", names, vals);
     menu_set_dev(0); set_cur(row("mode")); g_mode = 1; press(VK_RIGHT); CHECK(g_mode == 2, "Right on Mode: %d", g_mode); press(VK_DOWN); press(VK_DOWN); CHECK(ui_cur >= 0 && !strcmp(ui_it[ui_cur].key, "sharp"), "Down twice goes to Sharpness");
     press('4'); press('5'); press(VK_RETURN); CHECK(g_sharp_pct == 45, "typed sharpness %g", g_sharp_pct); press(VK_UP); press(VK_UP); press(VK_UP); CHECK(!strcmp(ui_it[ui_cur].key, "dev"), "Up from the top goes to the bottom line (%s)", ui_it[ui_cur].key); press(VK_RETURN); CHECK(menu_dev_on(), "Enter on Dev"); press(VK_DOWN); CHECK(ui_cur == -2, "Down from Dev: the tabs"); press(VK_RIGHT); CHECK(ui_tab > 1 || ui_ntabs == 1, "tab by key");
-    set_tab(1); menu_frame((ID3D11Resource *)bb, t_fg); click("motion", 2); CHECK(g_camera_only, "click Camera"); click("motion", 0); CHECK(!g_camera_only && !g_mo_off, "click Full"); click("cull", -2); CHECK(g_cull == CU_OFF, "click cull off"); click("cull", -2); CHECK(g_cull == CU_ON, "click cull on"); click("fg", 2); CHECK(g_fg == 2 && g_restart, "click 3x"); click("sharp", -1); CHECK(g_sharp_pct > 47 && g_sharp_pct < 53, "click the middle of Sharpness: %g", g_sharp_pct);
+    set_tab(1); menu_frame((ID3D11Resource *)bb, t_fg); click("motion", 2); CHECK(g_camera_only, "click Camera"); click("motion", 0); CHECK(!g_camera_only && !g_mo_off, "click Full"); set_tab(5); menu_frame((ID3D11Resource *)bb, t_fg); click("cull", 0); CHECK(g_cull == CU_OFF, "click cull off"); click("cull", 1); CHECK(g_cull == CU_ON, "click cull on"); click("fg", 2); CHECK(g_fg == 2 && g_restart, "click 3x"); click("sharp", -1); CHECK(g_sharp_pct > 47 && g_sharp_pct < 53, "click the middle of Sharpness: %g", g_sharp_pct);
     click("reset", -2); CHECK(g_mode == 2 && g_fg == 1 && g_sharp_pct == 66, "Reset: mode %d fg %u sharp %g", g_mode, g_fg, g_sharp_pct);
     // more than 2x with AMD's engine: NoExcuse takes over, now or from the next start; other cards stay at 2x
     #define DLL_IS(c0) do { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\amd_fidelityfx_framegeneration_dx12.dll", g_dir); FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == c0, "engine file %c, not %c", c, c0); } while (0)
@@ -92,4 +152,5 @@ int main(int ac, char **av) {
     CHECK(!ne_in(), "AMD's engine: the marker is gone"); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\amd_fidelityfx_framegeneration_dx12.dll", g_dir); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '2', "AMD's DLL in place (%c)", c); } s_set(S_ENGINE, 1); menu_boot(); CHECK(ne_in(), "NoExcuse back"); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '1', "NoExcuse's DLL in place (%c)", c); }
     { FILE *f; _snwprintf(p, MAX_PATH, L"%ls\\Pace\\panel.ini", g_dir); f = _wfopen(p, L"wb"); fprintf(f, "=\nsharp=nan\nbudget=99999999\nmip=-77\nstill=\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=3\nsize=0\n"); fclose(f); menu_boot(); CHECK(g_mo_budget >= 20 && g_mo_budget <= 600 && g_mip_extra == -2 && g_sharp_pct == g_sharp_pct, "a damaged panel.ini: %d %g %g", g_mo_budget, g_mip_extra, g_sharp_pct); }
     { LARGE_INTEGER a, b, q; QueryPerformanceFrequency(&q); menu_set_dev(1); QueryPerformanceCounter(&a); for (int i = 0; i < 20; i++) { ui_dirty = 1; menu_frame((ID3D11Resource *)bb, t_fg); } QueryPerformanceCounter(&b); printf("one redraw with Dev open: %.2f ms\n", (b.QuadPart - a.QuadPart) * 1000.0 / q.QuadPart / 20); }
+    reflex_test(); cards_test();
     printf(bad ? "%d FAILED\n" : "panel: all checks passed\n", bad); return bad; }

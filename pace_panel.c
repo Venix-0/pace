@@ -64,7 +64,18 @@ static void draw(void);
 
 // ---------------------------------------------------------------- values
 
-static int ui_item_on(const MenuItem *t, int k) { return !t->on || t->on(t->id, k); }
+static int (*ui_there)(const MenuItem *, int);
+static int there(const MenuItem *t, int k) {   // a heading: with something under it
+    if (t->type != MENU_HEAD) return !ui_there || ui_there(t, k);
+    for (const MenuItem *u = t + 1; u < ui_it + ui_n && u->page == t->page && u->type != MENU_HEAD; u++)
+        if (!(u->flags & MENU_FOOT) && there(u, -1)) return 1;
+    return 0;
+}
+static int tab_there(int tab) {
+    for (int i = 0; i < ui_n; i++) if (ui_it[i].page == tab && there(&ui_it[i], -1)) return 1;
+    return 0;
+}
+static int ui_item_on(const MenuItem *t, int k) { return there(t, -1) && (k < 0 || there(t, k)) && (!t->on || t->on(t->id, k)); }
 
 static float ui_snap(const MenuItem *t, float v) {
     if (t->type != MENU_SLIDER) return v;
@@ -148,7 +159,7 @@ static void step_row(int d) {
 }
 
 static void set_tab(int tab) {
-    if (tab < 1 || tab > ui_ntabs) return;
+    if (tab < 1 || tab > ui_ntabs || !tab_there(tab)) return;
     if (ui_cur >= 0 && ui_it[ui_cur].page) set_cur(-2);
     ui_tab = tab;
     ui_dirty = 1;
@@ -184,7 +195,9 @@ static void key_press(int vk) {
     int len = (int)wcslen(ui_typed), dir = vk == VK_RIGHT ? 1 : -1;
     if (vk == VK_UP || vk == VK_DOWN) { step_row(vk == VK_DOWN ? 1 : -1); return; }
     if (ui_cur == -2 && (vk == VK_LEFT || vk == VK_RIGHT)) {
-        if (ui_tab + dir >= 1 && ui_tab + dir <= ui_ntabs) set_tab(ui_tab + dir);
+        int tab = ui_tab + dir;
+        while (tab >= 1 && tab <= ui_ntabs && !tab_there(tab)) tab += dir;
+        set_tab(tab);
         return;
     }
     if (!t || !ui_item_on(t, -1)) return;
@@ -359,14 +372,15 @@ static int draw_item(int i, int x, int y, int nx, int right, int *end) {
     text(f_norm, x, y, nx - x - U(8), rh, name, DT_LEFT | DT_END_ELLIPSIS, label);
     if (t->type == MENU_CHOICE) {
         // blocks side by side on one line; too wide: the gaps give way first, then the padding
-        int sum = 0, pick = (int)shown_value(i), side = U(8), gap = U(6);
-        for (int k = 0; k < t->n; k++) sum += text_width(f_norm, t->names[k]);
-        int spare = right - nx - sum, pads = 2 * t->n - 1;  // the first block's left padding is outside nx
-        if (t->n > 1 && pads * side + (t->n - 1) * gap > spare) gap = (spare - pads * side) / (t->n - 1);
+        int sum = 0, n = 0, pick = (int)shown_value(i), side = U(8), gap = U(6);
+        for (int k = 0; k < t->n; k++) if (there(t, k)) { sum += text_width(f_norm, t->names[k]); n++; }
+        int spare = right - nx - sum, pads = 2 * n - 1;  // the first block's left padding is outside nx
+        if (n > 1 && pads * side + (n - 1) * gap > spare) gap = (spare - pads * side) / (n - 1);
         if (gap < 0) gap = 0;
-        if (pads > 0 && pads * side + (t->n - 1) * gap > spare) side = spare > 0 ? spare / pads : 0;
+        if (pads > 0 && pads * side + (n - 1) * gap > spare) side = spare > 0 ? spare / pads : 0;
         int cx = nx - side;
         for (int k = 0; k < t->n; k++) {
+            if (!there(t, k)) continue;
             int w = text_width(f_norm, t->names[k]) + 2 * side, ok = on && ui_item_on(t, k);
             if (k == pick) fill(cx, y + U(3), w, rh - U(6), on ? 255 : 62);
             text(f_norm, cx, y, w, rh, k == pick ? 0 : !ok ? 62 : hov && ui_hov_val == k ? 255 : 135,
@@ -381,6 +395,9 @@ static int draw_item(int i, int x, int y, int nx, int right, int *end) {
         int q = U(13), qy = y + (rh - q) / 2;
         frame_rect(nx, qy, q, q, !on ? 62 : hov ? 255 : 135);
         if (shown_value(i) != 0) fill(nx + U(3), qy + U(3), q - 2 * U(3), q - 2 * U(3), on ? 255 : 62);
+        wchar_t say[64] = L"";
+        if (t->info) t->info(t->id, say, 64);   // why it is greyed
+        text(f_small, nx + U(26), y, right - nx - U(26), rh, 110, DT_LEFT | DT_END_ELLIPSIS, say);
         button(x, y, nx + q - x, rh, i, -2, on);
         *end = nx + q;
         return rh;
@@ -447,7 +464,7 @@ static void render(void) {
     // left column
     y = top;
     for (int i = 0; i < ui_n; i++)
-        if (!ui_it[i].page && !(ui_it[i].flags & MENU_FOOT))
+        if (!ui_it[i].page && !(ui_it[i].flags & MENU_FOOT) && there(&ui_it[i], -1))
             y += draw_item(i, pad, y, pad + U(176), col - pad, &end);
     left = right = y;
 
@@ -455,6 +472,7 @@ static void render(void) {
         int x0 = col + 1 + pad, x = x0;
         y = top;  // the tab bar is as high as a heading
         for (int k = 1; k <= ui_ntabs; k++) {
+            if (!tab_there(k)) continue;
             int w = text_width(f_norm, ui_tabs[k - 1]);
             if (x > x0 && x + w > ui_w - pad) { x = x0; y += U(27); }
             int sel = k == ui_tab, hov = ui_hov_item == -2 && ui_hov_val == k;
@@ -466,7 +484,7 @@ static void render(void) {
         if (ui_cur == -2) fill(x0 - U(12), y + (U(36) - U(15)) / 2, U(3), U(15), 255);
         y += U(40);
         for (int i = 0; i < ui_n; i++)
-            if (ui_it[i].page == ui_tab && !(ui_it[i].flags & MENU_FOOT))
+            if (ui_it[i].page == ui_tab && !(ui_it[i].flags & MENU_FOOT) && there(&ui_it[i], -1))
                 y += draw_item(i, x0, y, x0 + U(176), ui_w - pad, &end);
         right = y;
     }
@@ -487,7 +505,7 @@ static void render(void) {
     int x = pad;
     for (int i = 0; i < ui_n; i++) {
         const MenuItem *t = &ui_it[i];
-        if (t->page || !(t->flags & MENU_FOOT)) continue;
+        if (t->page || !(t->flags & MENU_FOOT) || !there(t, -1)) continue;
         if (t->type == MENU_TOGGLE || t->type == MENU_ACTION) {
             x = draw_foot(i, x, bottom + U(31)) + U(30);
             continue;
@@ -1098,6 +1116,8 @@ void menu_frame(ID3D11Resource *backbuffer, HWND hwnd) {
     int fps_on = ui_corner && ui_shown > 0;
     if ((!ui_open && !fps_on) || !backbuffer) return;
     if (ui_open) {
+        if (ui_cur >= 0 && !there(&ui_it[ui_cur], -1)) first_row();   // a pick took its row away
+        if (!tab_there(ui_tab)) set_tab(1);
         if (ui_dirty || now - drawn_at >= 100) {  // header, info and graph change by themselves
             draw();
             drawn_at = now;
@@ -1142,5 +1162,7 @@ void menu_set_dev(int on) {
 }
 
 int menu_dev_on(void) { return ui_dev; }
+
+void menu_set_there(int (*f)(const MenuItem *, int)) { ui_there = f; ui_dirty = 1; }
 
 void menu_touch(void) { ui_dirty = 1; }

@@ -1,6 +1,8 @@
 // The just-in-time start, measured with a real pace_helper.exe: input delay and frame rate with and without it.
 // start_test.exe <folder with the helper> [case or all] [seconds per run] [busy threads]. Needs a GPU; shows a small window.
+// "scale" for the case: Auto render scale with real work on the graphics card: too much of it, then on the processor instead.
 #include "../pace_bridge.c"
+#include "../pace_autoscale.h"
 #include <stdarg.h>
 
 void pace_engine_swap(void) {}
@@ -95,6 +97,46 @@ static Result run(const Case *c, int jit, double seconds) {
     r.fps = (pfg_frames_made() - f0) / took; r.shown = (pfg_frames_shown() - s0) / took; r.delay = sum / n; r.hold /= n; r.vary /= n;
     return r;
 }
+static void scene_textures(UINT w, UINT h) {
+    D3D11_DEPTH_STENCIL_VIEW_DESC dd = {.Format = DXGI_FORMAT_D24_UNORM_S8_UINT, .ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D};
+    DROP(low_rtv); DROP(dsv); DROP(low); DROP(depth);
+    low = tex(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET);
+    depth = tex(w, h, DXGI_FORMAT_R24G8_TYPELESS, D3D11_BIND_DEPTH_STENCIL);
+    ID3D11Device_CreateRenderTargetView(dev, RES(low), NULL, &low_rtv);
+    ID3D11Device_CreateDepthStencilView(dev, RES(depth), &dd, &dsv);
+}
+// cpu: the game's own work, ms; gpu: how often the card's is done, each with as much as there are pixels. Returns the size it ends at
+static int scale_run(AutoScale *a, double cpu, UINT gpu, double goal, double seconds) {
+    static const float vp[16] = {.84f, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 1.00002f, -.1f, 0, 0, 1, 0};
+    double end = ms_now() + seconds * 1000, busy, after, wait, every, sum[4] = {0}; unsigned n = 0; MSG m; AutoLook l;
+    int first = a->step;
+    while (ms_now() < end) {
+        double until = ms_now() + cpu;
+        float jx, jy, grey[4] = {.25f, .5f, .75f, 1}, p = AUTO_SHARE[a->step];
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        pfg_input_mark(); pfg_next_jitter(&jx, &jy);
+        ID3D11DeviceContext_ClearRenderTargetView(ctx, low_rtv, grey);
+        ID3D11DeviceContext_ClearDepthStencilView(ctx, dsv, D3D11_CLEAR_DEPTH, .99f, 0);
+        for (UINT k = 0; k < gpu; k++) {
+            ID3D11DeviceContext_CSSetShader(ctx, load_cs, NULL, 0);
+            ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx, 0, 1, &load_uav, NULL);
+            ID3D11DeviceContext_Dispatch(ctx, (UINT)(160 * p), (UINT)(90 * p), 1);
+        }
+        while (ms_now() < until) YieldProcessor();
+        pfg_take_scene_from(RES(low), RES(bb), RES(depth), vp);
+        pfg_hand_over(RES(bb));
+        if (!pfg_frame_load(&busy, &after, &wait, &every)) continue;
+        sum[0] += busy; sum[1] += after; sum[2] += every; sum[3] += wait; n++;
+        if (!auto_frame(a, ms_now(), busy, after, wait, every, goal, 3, &l)) continue;
+        printf("    %.0f %% now: it was busy %.1f ms, %.1f of it the card alone, the game waited %.1f, a frame every %.1f ms\n", AUTO_SHARE[a->step] * 100, l.busy, l.after, l.wait, l.every);
+        UINT w = (UINT)(W / 2 * AUTO_SHARE[a->step]) & ~1u, h = (UINT)(H / 2 * AUTO_SHARE[a->step]) & ~1u;
+        scene_textures(w, h); pfg_set_upscaling(1, w, h);
+        sum[0] = sum[1] = sum[2] = sum[3] = n = 0;
+    }
+    printf("  %4.0f ms of its own, card %u: %.0f %% to %.0f %%; now busy %.1f ms, the card alone %.1f, waiting %.1f, every %.1f ms\n", cpu, gpu, AUTO_SHARE[first] * 100, AUTO_SHARE[a->step] * 100, sum[0] / n, sum[1] / n, sum[3] / n, sum[2] / n);
+    fflush(stdout);
+    return a->step;
+}
 static DWORD WINAPI burn(void *a) { volatile unsigned x = 0; for (;;) x++; return (DWORD)(UINT_PTR)a; }
 int wmain(int argc, wchar_t **argv) {
     if (argc < 2) return 2;
@@ -117,6 +159,21 @@ int wmain(int argc, wchar_t **argv) {
         FAILED(ID3D11Device_CreateComputeShader(dev, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code), NULL, &load_cs))) return 2;
     ID3D11Texture2D *load = tex(1280, 720, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS);
     ID3D11Device_CreateUnorderedAccessView(dev, RES(load), NULL, &load_uav);
+    if (argc > 2 && !wcscmp(argv[2], L"scale")) {
+        AutoScale a = {0};
+        HWND wnd = CreateWindowExW(0, L"start_test", L"Pace start test", WS_POPUP | WS_VISIBLE, 0, 0, (int)(W = 1920), (int)(H = 1080), NULL, NULL, wc.hInstance, NULL);
+        bb = tex(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET);
+        scene_textures(W / 2, H / 2);
+        if (!pfg_start(dev, ctx, wnd, W, H, DXGI_FORMAT_R8G8B8A8_UNORM, exe, log, 1, say)) { printf("no start\n"); return 1; }
+        pfg_set_upscaling(1, W / 2, H / 2);
+        UINT gpu = argc > 3 ? (UINT)_wtoi(argv[3]) : 7;
+        if (scale_run(&a, 25, 1, 16.7, 9)) { bad++; printf("FAIL: smaller although the processor is the limit\n"); }
+        if (!scale_run(&a, 5, gpu, 16.7, 20)) { bad++; printf("FAIL: the graphics card is too slow and the size stays\n"); }
+        if (scale_run(&a, 5, 1, 16.7, 26)) { bad++; printf("FAIL: a light place and not the full size\n"); }
+        pfg_stop();
+        printf(bad ? "%d FAILED\n" : "scale passed\n", bad);
+        return bad;
+    }
     for (int k = 0; k < (int)(sizeof CASES / sizeof *CASES); k++) {
         const Case *c = &CASES[k];
         if (only >= 0 && only != k) continue;
