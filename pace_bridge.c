@@ -20,7 +20,6 @@ static ID3D11DeviceContext4 *g_ctx;
 static HWND g_game_window;   // kept after pfg_stop for the fallback
 static UINT g_w, g_h;
 #include "pace_link_game.h"
-#include "pace_pacing.h"
 
 #define DROP(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
 #define RES(t) ((ID3D11Resource *)(t))
@@ -261,6 +260,7 @@ static wchar_t g_gpu[128];
 // ---- Settings
 static int g_fill = 2, g_latency_cap = 1, g_steady, g_vsync = 1;
 static uint32_t g_limit;
+static UINT g_expect_w, g_expect_h, g_too_big;   // the render size the helper makes room for; scene frames in a row that were larger
 static float g_sharp, g_cap;
 
 // ---- Figures
@@ -526,13 +526,12 @@ static struct {
     double held;                 // how much later than the last wait's end this frame was started
     Jit jit;
     Lead lead;
-    SteadyPace steady;
     double jit_hold, jit_wait;   // sums for the log
     unsigned jit_frames;
 } g_pace;
-static struct { double work, work_vary, shown, shown_vary, hold, last_work, last_shown; unsigned n, steps; } g_sum;
+static struct { double work, work_vary, shown, shown_vary, last_work, last_shown; unsigned n, steps; } g_sum;
 static double g_stat[3];
-static void pacing_log(double work, double shown, double hold) {
+static void pacing_log(double work, double shown) {
     if (work > 250 || shown > 250) { g_sum.last_work = 0; return; }
     if (g_sum.last_work > 0) {
         g_sum.work_vary += fabs(work - g_sum.last_work);
@@ -540,12 +539,12 @@ static void pacing_log(double work, double shown, double hold) {
         g_sum.steps++;
     }
     g_sum.last_work = work; g_sum.last_shown = shown;
-    g_sum.work += work; g_sum.shown += shown; g_sum.hold += hold;
+    g_sum.work += work; g_sum.shown += shown;
     if (++g_sum.n < 128) return;
     double n = g_sum.n, s = g_sum.steps ? g_sum.steps : 1;
     g_stat[0] = g_sum.work / n; g_stat[1] = g_sum.shown / n; g_stat[2] = g_sum.shown_vary / s;
-    g_log("Pace: frame time %.1f ms (changes by %.1f), handed over every %.1f ms (changes by %.1f), %.1f fps, held %.1f ms",
-          g_stat[0], g_sum.work_vary / s, g_stat[1], g_stat[2], 1000 / g_stat[1], g_sum.hold / n);
+    g_log("Pace: frame time %.1f ms (changes by %.1f), handed over every %.1f ms (changes by %.1f), %.1f fps",
+          g_stat[0], g_sum.work_vary / s, g_stat[1], g_stat[2], 1000 / g_stat[1]);
     memset(&g_sum, 0, sizeof g_sum);
 }
 
@@ -723,6 +722,8 @@ void pfg_take_scene_from(ID3D11Resource *input, ID3D11Resource *backbuffer, ID3D
         once(&said_input, "the game's picture has another format or size than expected: not used");
         return;
     }
+    if (g_render_w > g_link->most_render_w || g_render_h > g_link->most_render_h) { g_too_big++; return; }   // shown as the game made it
+    g_too_big = 0;
     g_scene = g_begun = 1;
     begin_writes();
     copy_scene(input);
@@ -788,13 +789,11 @@ void pfg_hand_over(ID3D11Resource *backbuffer) {
     ID3D11DeviceContext4_Signal(g_ctx, g_f[F_FINAL], g_frame + 1);
     ID3D11DeviceContext4_Flush(g_ctx);
 
-    double ready = ms_now(), work = ready - g_pace.start, hold = 0;
+    double ready = ms_now(), work = ready - g_pace.start;
     int follows = g_scene && g_had_scene;   // so g_pace is this frame's
-    if (g_steady && follows && g_link->generate) hold = sp_hold(&g_pace.steady, work);
-    wait_until(ready + hold);
     give_frame();
     double given = ms_now();
-    if (follows) pacing_log(work, given - g_pace.given, hold);
+    if (follows) pacing_log(work, given - g_pace.given);
     g_pace.given = given;
 
     if (g_latency_cap) wait_own_gpu(g_frame);
@@ -851,7 +850,14 @@ void pfg_stop(void) {
     DROP(g_dev);
     g_lost = 0;
 }
-static uint32_t g_want_upscaler, g_want_generator;   // LINK_FSR.., LINK_GEN_AMD.., for the next helper
+static uint32_t g_want_upscaler, g_want_generator, g_want_generate;   // LINK_FSR.., LINK_GEN_AMD.., for the next helper
+static void wants_send(void) {   // frame generation that is off is not even loaded: 300 MB of video memory and its threads' time
+    g_link->want_upscaler = g_want_upscaler;
+    g_link->want_generator = g_want_generate ? g_want_generator : LINK_GEN_NONE;
+    g_link->want_render_w = g_expect_w; g_link->want_render_h = g_expect_h;
+    g_link->most_render_w = g_link->most_render_h = 0;
+    g_too_big = 0;
+}
 static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir, uint32_t generate) {
     IDXGIDevice *xd = NULL;
     IDXGIAdapter *ad = NULL;
@@ -868,7 +874,9 @@ static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir,
     if (!g_ev_gpu || !link_open(&desc, g_fmt, exe, log_dir) || !make_shaders() || !make_pictures()) return 0;
     warm_up();
     find_refresh();
-    g_link->want_upscaler = g_want_upscaler; g_link->want_generator = g_want_generator; g_link->vsync = (uint32_t)g_vsync; g_link->limit_us = g_limit; g_link->generate = generate;
+    g_want_generate = generate;
+    wants_send();
+    g_link->steady = (uint32_t)g_steady; g_link->vsync = (uint32_t)g_vsync; g_link->limit_us = g_limit; g_link->generate = generate;
     return link_run_helper(0);
 }
 int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UINT w, UINT h, DXGI_FORMAT back_buffer_format,
@@ -899,6 +907,7 @@ int pfg_restart(void) {
     forget();
     g_scene = 0;   // the old helper had it
     g_first = g_writable = 1;
+    wants_send();
     if (link_run_helper(g_frame)) return 1;
     pfg_stop();
     return -1;
@@ -941,29 +950,28 @@ static void link_set(volatile uint32_t *field, uint32_t v) {
     *field = v;
     SetEvent(g_ev_final);
 }
-void pfg_set_generated(uint32_t n) { if (g_link) link_set(&g_link->generate, n < g_link->max_generate ? n : g_link->max_generate); }
+void pfg_set_generated(uint32_t n) { g_want_generate = n; if (g_link) link_set(&g_link->generate, n < g_link->max_generate ? n : g_link->max_generate); }
 void pfg_set_vsync(int on) { g_vsync = on != 0; if (g_link) link_set(&g_link->vsync, (uint32_t)g_vsync); }
 void pfg_set_shown_limit(uint32_t us) { g_limit = us; if (g_link) link_set(&g_link->limit_us, us); }
 void pfg_set_base_cap(float ms) { g_cap = ms > 0 ? ms : 0; }
 void pfg_set_short_queue(int on) { g_latency_cap = on != 0; }
-void pfg_set_steady(int on) {
-    if (g_steady != (on != 0)) memset(&g_pace.steady, 0, sizeof g_pace.steady);
-    g_steady = on != 0;
-}
-void pfg_set_steady_max(float percent) { sp_max = 1 + fmin(fmax(percent, 0), 100) / 100; }
-void pfg_pacing_stats(double *work, double *shown, double *vary) { *work = g_stat[0]; *shown = g_stat[1]; *vary = g_stat[2]; }
+void pfg_set_steady(int on) { g_steady = on != 0; if (g_link) link_set(&g_link->steady, (uint32_t)g_steady); }
+void pfg_pacing_stats(double *work, double *shown, double *vary) { *work = g_stat[0]; *shown = g_stat[1]; *vary = pfg_running() && g_link->vary_us ? g_link->vary_us / 1000.0 : g_stat[2]; }
 double pfg_screen_rate(HWND window) { return screen_rate(window); }
 double pfg_refresh(void) { return g_refresh > 0 ? 1000 / g_refresh : 0; }
 unsigned pfg_most_generated(void) { return g_link ? g_link->max_generate : 0; }
-void pfg_set_upscaler(unsigned which) { g_want_upscaler = which; if (g_link) g_link->want_upscaler = which; }
+void pfg_set_upscaler(unsigned which) { g_want_upscaler = which; }
 const wchar_t *pfg_upscaler_name(void) {
     static const wchar_t *const N[] = {L"AMD FSR", L"Intel XeSS", L"NVIDIA DLSS"};
     return pfg_running() ? N[min(g_link->upscaler, 2u)] : L"-";
 }
-void pfg_set_generator(unsigned which) { g_want_generator = which; if (g_link) g_link->want_generator = which; }
-unsigned pfg_generator(void) { return pfg_running() ? min(g_link->generator, 2u) : g_want_generator; }
+void pfg_set_generator(unsigned which) { g_want_generator = which; }
+int pfg_generation_left_out(void) { return pfg_running() && g_link->want_generator == LINK_GEN_NONE; }
+void pfg_expect_size(UINT w, UINT h) { g_expect_w = w; g_expect_h = h; }
+int pfg_outgrown(void) { return g_too_big >= 60; }
+unsigned pfg_generator(void) { return pfg_running() && !pfg_generation_left_out() ? min(g_link->generator, 2u) : g_want_generator; }
 unsigned pfg_upscales(void) { return pfg_running() ? 2 : 0; }
-unsigned pfg_generates(void) { return pfg_running() && g_link->max_generate ? 2 : 0; }
+unsigned pfg_generates(void) { return pfg_running() && (g_link->max_generate || pfg_generation_left_out()) ? 2 : 0; }
 unsigned pfg_frames_made(void) { return g_frame; }
 unsigned pfg_frames_shown(void) { return g_link ? g_link->shown : 0; }
 unsigned pfg_late_frames(void) { return g_timeouts; }

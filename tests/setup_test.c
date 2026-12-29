@@ -68,6 +68,11 @@ int main(int argc, char **argv) {
         folder_find(); g_running = 0; hz = 60; start(NULL); *said = 0;
         CHECK(bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && g_running == 1 && pfg_running() && g_fg == 0 && !ini_line(&g_ini, "setup"), "a first start: %s", said);
         report_click(); t = file_read(L"report.txt"); printf("%s\n", t ? t : "-"); CHECK(t && strstr(t, "upscaling AMD FSR") && strstr(t, "ready after") && strstr(t, "Graphics card: ") && !strstr(t, "Graphics card: ?") && strstr(t, "Video memory"), "the report of a running one"); free(t);
+        // off: frame generation was not loaded; the menu can still turn it on, which takes a new helper
+        g_running = 1; CHECK(pfg_generation_left_out() && s_on(S_FG, -1) && s_on(S_FG, 1) && !s_on(S_FG, 2), "off at the start: it cannot be turned on");
+        g_restart = 0; s_set(S_FG, 1); CHECK(g_restart && g_fg == 1, "2x: restart %d, fg %d", g_restart, g_fg);
+        helper_switch(); CHECK(g_running == 1 && g_fg == 1 && !g_restart && !pfg_generation_left_out() && pfg_most_generated() == 1, "2x after the restart: fg %d, most %u", g_fg, pfg_most_generated());
+        s_set(S_FG, 0); CHECK(!g_restart, "off restarts the helper"); s_set(S_FG, 1); CHECK(!g_restart && g_fg == 1, "on again restarts it although it is loaded");
         pace_off(); t = file_read(L"report.txt"); CHECK(t && strstr(t, "Pace turned off"), "no report when it turned off"); free(t);
         DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0;
         CHECK(!bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM), "it started without AMD's DLL"); t = file_read(L"report.txt");

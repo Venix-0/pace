@@ -41,7 +41,11 @@ static const Case CASES[] = {
     {"game on the edge: 24 ms, held to 40", EVEN, 24, 1.5, 12500, 1, 0, 0, 0, 0, 1280, 720},
     {"17 ms, 6x, vsync 200 Hz (NoExcuse)", EVEN, 17, 0.5, 0, 5, 1, 0, 0, 0, 1280, 720},
     {"17 ms, 6x, 3440x1440 (NoExcuse)", EVEN, 17, 0.5, 0, 5, 0, 0, 0, 2, 3440, 1440},
-    {"14-24 ms, 6x, vsync 200 Hz (NoExcuse)", JUMPY, 14, 10, 0, 5, 1, 0, 0, 0, 1280, 720}};
+    {"14-24 ms, 6x, vsync 200 Hz (NoExcuse)", JUMPY, 14, 10, 0, 5, 1, 0, 0, 0, 1280, 720},
+    {"wandering 18 ms", WALK, 18, 2, 0, 1, 0, 0, 0, 0, 1280, 720},
+    {"wandering 18 ms, even pacing", WALK, 18, 2, 0, 1, 0, 0, 1, 0, 1280, 720},
+    {"wandering 28 ms, even pacing", WALK, 28, 3, 0, 1, 0, 0, 1, 0, 1280, 720},
+    {"wandering 28 ms", WALK, 28, 3, 0, 1, 0, 0, 0, 0, 1280, 720}};
 static double work_ms(const Case *c, int i) {
     switch (c->kind) {
     case JUMPY: return c->ms + c->spread * rnd();
@@ -51,7 +55,7 @@ static double work_ms(const Case *c, int i) {
     default: return c->ms + c->spread * (rnd() + rnd() - 1);
     }
 }
-typedef struct { double fps, shown, delay, hold, wait; } Result;
+typedef struct { double fps, shown, delay, hold, wait, vary; } Result;
 static Result run(const Case *c, int jit, double seconds) {
     static const float vp[16] = {.84f, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 1.00002f, -.1f, 0, 0, 1, 0};
     Result r = {0};
@@ -63,7 +67,7 @@ static Result run(const Case *c, int jit, double seconds) {
         double t = ms_now();
         if (t > end) {
             if (on) break;
-            on = 1; t0 = t; end = t + seconds * 1000; f0 = pfg_frames_made(); s0 = pfg_frames_shown(); sum = 0; n = 0; r.hold = r.wait = 0;
+            on = 1; t0 = t; end = t + seconds * 1000; f0 = pfg_frames_made(); s0 = pfg_frames_shown(); sum = 0; n = 0; r.hold = r.wait = r.vary = 0;
         }
         pfg_input_mark();
         while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
@@ -84,10 +88,11 @@ static Result run(const Case *c, int jit, double seconds) {
         pfg_hand_over(RES(bb));
         r.hold += g_pace.held;
         sum += pfg_input_latency_ms();
+        double w_, s_, v_; pfg_pacing_stats(&w_, &s_, &v_); r.vary += v_;
         n++;
     }
     double took = (ms_now() - t0) / 1000;
-    r.fps = (pfg_frames_made() - f0) / took; r.shown = (pfg_frames_shown() - s0) / took; r.delay = sum / n; r.hold /= n;
+    r.fps = (pfg_frames_made() - f0) / took; r.shown = (pfg_frames_shown() - s0) / took; r.delay = sum / n; r.hold /= n; r.vary /= n;
     return r;
 }
 static DWORD WINAPI burn(void *a) { volatile unsigned x = 0; for (;;) x++; return (DWORD)(UINT_PTR)a; }
@@ -130,8 +135,8 @@ int wmain(int argc, wchar_t **argv) {
         pfg_set_upscaling(1, W / 2, H / 2);
         Result a = run(c, 0, seconds), b = run(c, 1, seconds);
         double cost = 100 * (1 - b.fps / a.fps);
-        printf("%2d %-42s without %5.1f ms at %6.2f fps (%.0f shown) | with %5.1f ms at %6.2f fps, held %4.1f ms | delay %+5.1f ms, frame rate %+.2f %%\n",
-               k, c->name, a.delay, a.fps, a.shown, b.delay, b.fps, b.hold, b.delay - a.delay, -cost);
+        printf("%2d %-42s without %5.1f ms at %6.2f fps (%.0f shown) | with %5.1f ms at %6.2f fps, held %4.1f ms, steps change by %.1f ms | delay %+5.1f ms, frame rate %+.2f %%\n",
+               k, c->name, a.delay, a.fps, a.shown, b.delay, b.fps, b.hold, b.vary, b.delay - a.delay, -cost);
         fflush(stdout);
         if (cost > 1.0) { bad++; printf("FAIL: it costs more than 1 %% of the frame rate\n"); }
         if (b.delay > a.delay + 1) { bad++; printf("FAIL: more input delay\n"); }

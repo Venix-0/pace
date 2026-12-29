@@ -9,7 +9,7 @@ static unsigned g_rates_n;
 static void report_rate(double real, double shown) { g_rates[g_rates_n % 60].real = (float)real; g_rates[g_rates_n++ % 60].shown = (float)shown; }
 
 typedef struct { char *t; size_t n, size; } Text;
-static void put(Text *o, const char *fmt, ...) {
+static void report_put(Text *o, const char *fmt, ...) {
     va_list a;
     va_start(a, fmt);
     int n = vsnprintf(o->t + o->n, o->size - o->n, fmt, a);
@@ -58,8 +58,8 @@ static void put_log(Text *o, const wchar_t *name, const char *from, int most) { 
     static const char *const OFTEN[] = {"Pace: frame time", "building cull:", "object motion:", "camera nudge:", "frames started", "Anti-Lag 2 held", "the camera's motion taken"};   // only the newest of each
     char *t = log_text(name), *at = t, *line[400];
     int n = 0;
-    put(o, "\r\n---- %ls\r\n", name);
-    if (!t) { put(o, "not there\r\n"); return; }
+    report_put(o, "\r\n---- %ls\r\n", name);
+    if (!t) { report_put(o, "not there\r\n"); return; }
     for (char *p = t; from && (p = strstr(p, from)); p++) at = p;
     while (at > t && at[-1] != '\n') at--;
     for (char *end; *at; at = end) {
@@ -72,7 +72,7 @@ static void put_log(Text *o, const wchar_t *name, const char *from, int most) { 
         if (n == most) memmove(line, line + 1, (size_t)--n * sizeof *line);
         line[n++] = at;
     }
-    for (int i = 0; i < n; i++) { scrub(line[i]); put(o, "%s\r\n", line[i]); }
+    for (int i = 0; i < n; i++) { scrub(line[i]); report_put(o, "%s\r\n", line[i]); }
     free(t);
 }
 static void put_pc(Text *o) {
@@ -92,18 +92,18 @@ static void put_pc(Text *o) {
     }
     GetSystemInfo(&si);
     GlobalMemoryStatusEx(&m);
-    put(o, "Windows: %lu.%lu.%lu\r\nProcessor: %s, %lu threads\r\nMemory: %.0f GB, %lu %% in use\r\n", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, cpu, si.dwNumberOfProcessors,
+    report_put(o, "Windows: %lu.%lu.%lu\r\nProcessor: %s, %lu threads\r\nMemory: %.0f GB, %lu %% in use\r\n", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, cpu, si.dwNumberOfProcessors,
         (double)m.ullTotalPhys / (1 << 30), m.dwMemoryLoad);
 }
 static void put_card(Text *o) {
     DXGI_ADAPTER_DESC d; LARGE_INTEGER driver = {0}; IDXGIAdapter3 *a3 = NULL; DXGI_QUERY_VIDEO_MEMORY_INFO q;
     IDXGIAdapter *ad = card_adapter();
-    if (!ad || FAILED(IDXGIAdapter_GetDesc(ad, &d))) { put(o, "Graphics card: ?\r\n"); if (ad) IDXGIAdapter_Release(ad); return; }
+    if (!ad || FAILED(IDXGIAdapter_GetDesc(ad, &d))) { report_put(o, "Graphics card: ?\r\n"); if (ad) IDXGIAdapter_Release(ad); return; }
     IDXGIAdapter_CheckInterfaceSupport(ad, &iid_dxgi_device, &driver);
-    put(o, "Graphics card: %ls, %.1f GB, driver %u.%u.%u.%u\r\n", d.Description, (double)d.DedicatedVideoMemory / (1 << 30), HIWORD(driver.HighPart), LOWORD(driver.HighPart), HIWORD(driver.LowPart), LOWORD(driver.LowPart));
+    report_put(o, "Graphics card: %ls, %.1f GB, driver %u.%u.%u.%u\r\n", d.Description, (double)d.DedicatedVideoMemory / (1 << 30), HIWORD(driver.HighPart), LOWORD(driver.HighPart), HIWORD(driver.LowPart), LOWORD(driver.LowPart));
     if (SUCCEEDED(IDXGIAdapter_QueryInterface(ad, &iid_adapter3, (void **)&a3))) {
         if (SUCCEEDED(IDXGIAdapter3_QueryVideoMemoryInfo(a3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &q)))
-            put(o, "Video memory: the game with Pace's part in it %.0f MB, Windows allows it %.0f MB\r\n", (double)q.CurrentUsage / (1 << 20), (double)q.Budget / (1 << 20));
+            report_put(o, "Video memory: the game with Pace's part in it %.0f MB, Windows allows it %.0f MB\r\n", (double)q.CurrentUsage / (1 << 20), (double)q.Budget / (1 << 20));
         IDXGIAdapter3_Release(a3);
     }
     IDXGIAdapter_Release(ad);
@@ -112,23 +112,23 @@ static void put_rates(Text *o) {
     unsigned n = min(g_rates_n, 60u);
     float real = 0, shown = 0, low = 1e9f;
     for (unsigned i = 0; i < n; i++) { real += g_rates[i].real; shown += g_rates[i].shown; low = fminf(low, g_rates[i].real); }
-    if (!n) { put(o, "Frames: none yet\r\n"); return; }
-    put(o, "Frames a second, the last %.0f s: real %.1f, shown %.1f, slowest half second %.1f\r\n", n / 2.0, real / (float)n, shown / (float)n, low);
-    put(o, "Input to picture: %.1f ms\r\n", pfg_input_latency_ms());
+    if (!n) { report_put(o, "Frames: none yet\r\n"); return; }
+    report_put(o, "Frames a second, the last %.0f s: real %.1f, shown %.1f, slowest half second %.1f\r\n", n / 2.0, real / (float)n, shown / (float)n, low);
+    report_put(o, "Input to picture: %.1f ms\r\n", pfg_input_latency_ms());
 }
 static int report_save(const char *why) {
     Text o = {.size = 1 << 18};
     SYSTEMTIME t;
     if (!(o.t = malloc(o.size))) return 0;
     GetLocalTime(&t);
-    put(&o, "Pace %s test report, %04d-%02d-%02d %02d:%02d, %s\r\n\r\n", MOD_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, why);
+    report_put(&o, "Pace %s test report, %04d-%02d-%02d %02d:%02d, %s\r\n\r\n", MOD_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, why);
     put_pc(&o);
     put_card(&o);
-    put(&o, "Screen: %ux%u, %.0f Hz; Arma renders %ux%u\r\n", g_out_w, g_out_h, pfg_refresh(), g_render_w, g_render_h);
-    put(&o, "Running: upscaling %ls %s, frame generation %s %s\r\n", pfg_upscaler_name(), MODE[g_mode].name, engine_name(), FG_WORD[g_fg]);
-    put(&o, "Installed: NoExcuse %s, XeSS %s, DLSS %s\r\n", engine_file(1) ? "yes" : "no", upscaler_ready(1) && engine_file(2) ? "yes" : "no", upscaler_ready(2) ? engine_file(3) ? "yes" : "upscaling only" : "no");
+    report_put(&o, "Screen: %ux%u, %.0f Hz; Arma renders %ux%u\r\n", g_out_w, g_out_h, pfg_refresh(), g_render_w, g_render_h);
+    report_put(&o, "Running: upscaling %ls %s, frame generation %s %s\r\n", pfg_upscaler_name(), MODE[g_mode].name, engine_name(), FG_WORD[g_fg]);
+    report_put(&o, "Installed: NoExcuse %s, XeSS %s, DLSS %s\r\n", engine_file(1) ? "yes" : "no", upscaler_ready(1) && engine_file(2) ? "yes" : "no", upscaler_ready(2) ? engine_file(3) ? "yes" : "upscaling only" : "no");
     put_rates(&o);
-    put(&o, "\r\n---- panel.ini\r\n%s\r\n", g_ini.text ? g_ini.text : "");
+    report_put(&o, "\r\n---- panel.ini\r\n%s\r\n", g_ini.text ? g_ini.text : "");
     put_log(&o, L"pfg_helper.log", NULL, 120);
     put_log(&o, L"pace.log", "======== Pace ", 200);
     int ok = file_write(L"report.txt", o.t);

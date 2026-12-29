@@ -375,6 +375,7 @@ static Slot *begin_list(Worker &w, uint32_t n, ID3D12Fence *fence)
 static std::wstring prefix, folder;
 #include "pace_xess.h"
 #include "pace_dlss.h"
+#include "pace_pacing.h"
 #include "pace_xefg.h"
 
 static void open_fsr();
@@ -542,14 +543,14 @@ static bool prepare_generation(ID3D12GraphicsCommandList *list, uint64_t id, con
     return r == FFX_API_RETURN_OK;
 }
 
-struct Settings { uint32_t generate, vsync, limit_us; };
+struct Settings { uint32_t generate, vsync, limit_us, steady; };
 
 static Settings read_settings()
 {
-    static Settings last = {~0u, ~0u, ~0u};
-    Settings s = {load(link_->generate), load(link_->vsync), load(link_->limit_us)};
+    static Settings last = {~0u, ~0u, ~0u, ~0u};
+    Settings s = {load(link_->generate), load(link_->vsync), load(link_->limit_us), load(link_->steady)};
     if (memcmp(&s, &last, sizeof s)) {
-        say("settings: generate %u, vsync %u, limit %u us", s.generate, s.vsync, s.limit_us);
+        say("settings: generate %u, vsync %u, limit %u us, even pacing %u", s.generate, s.vsync, s.limit_us, s.steady);
         last = s;
     }
     s.generate = s.generate > LINK_FG_AUTO ? 0 : std::min(s.generate, max_generate);
@@ -601,8 +602,29 @@ static void count_shown(bool on, uint32_t pictures, int64_t now, int64_t input)
     }
 }
 
+static double steady_ms_sum;
+
+static void count_steps(int64_t shown, double held)
+{
+    static int64_t last_shown, last_step, since;
+    static double sum;
+    static uint32_t n;
+    int64_t step = shown - last_shown;
+    if (step > qpc_freq / 4) step = 0;
+    if (step && last_step) { sum += (double)std::abs(step - last_step); n++; }
+    last_shown = shown;
+    last_step = step;
+    steady_ms_sum += held;
+    if (shown - since < qpc_freq / 2) return;
+    store(link_->vary_us, n ? (uint32_t)(sum / n * 1e6 / qpc_freq) : 0);
+    since = shown;
+    sum = n = 0;
+}
+
 static bool present(uint32_t n, const LinkFrame &f, History &h)
 {
+    static SteadyPace steady;
+    double per_ms = (double)qpc_freq / 1000, came = (double)qpc() / per_ms;
     static uint64_t id;
     static bool was_on;
     static int64_t next_present;
@@ -648,6 +670,8 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     was_on = on;
 
     uint32_t pictures = on ? set.generate + 1 : 1;
+    double held = set.steady && on ? steady.hold(came) : 0;
+    if (held > 0) sleep_until((int64_t)((came + held) * per_ms));
     if (set.limit_us && !noexcuse) {
         int64_t period = (int64_t)set.limit_us * pictures * qpc_freq / 1000000, now = qpc();
         if (next_present - now > period) next_present = now;
@@ -659,6 +683,8 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     int64_t before = qpc();
     must(swapchain->Present(set.vsync ? 1 : 0, set.vsync ? 0 : DXGI_PRESENT_ALLOW_TEARING), "Present");
     int64_t after = qpc();
+    steady.last_shown = (double)before / per_ms;
+    count_steps(before, held);
     present_us_sum += (after - before) * 1000000 / qpc_freq;
     if (dlss_g) {   /* shortcut: no latency figure, Streamline's queue is not like AMD's; take Reflex's report once a card is there to check it */
         nv_mark(n, sl::PCLMarker::ePresentEnd);
@@ -692,10 +718,16 @@ static DWORD WINAPI final_thread(void *)
 /* ------------------------------------------------------------------ start */
 
 static int64_t step_time;
+static double video_memory()   /* this process', MB */
+{
+    DXGI_QUERY_VIDEO_MEMORY_INFO memory = {};
+    if (card) card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memory);
+    return (double)memory.CurrentUsage / (1 << 20);
+}
 static void step(const char *what)
 {
     int64_t now = qpc();
-    say("start: %s, %.0f ms", what, (double)(now - step_time) * 1000 / qpc_freq);
+    say("start: %s, %.0f ms, video memory %.0f MB", what, (double)(now - step_time) * 1000 / qpc_freq, video_memory());
     step_time = now;
 }
 
@@ -836,13 +868,44 @@ static void say_version(ffxContext *context, const char *what)
 
 static ffxCreateBackendDX12Desc backend;
 
+/* The largest render size to ask AMD's DLLs for. FSR 4 takes the same memory whatever it is; FSR 3.1, on cards that cannot run 4,
+   keeps its pictures at this size: at 3440x1440 room for Quality instead of the full size saves 230 MB. */
+static FfxApiDimensions2D render_room(uint64_t create)
+{
+    uint64_t n = 16, ids[16];
+    const char *names[16];
+    ffxQueryDescGetVersions q = {};
+    q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+    q.createDescType = create;
+    q.device = device;
+    q.outputCount = &n;
+    q.versionIds = ids;
+    q.versionNames = names;
+    bool known = ffx.Query(nullptr, &q.header) == FFX_API_RETURN_OK && n;
+    uint64_t use = 0;                      /* the first is the one it takes by itself */
+#ifdef PACE_TEST_FSR31
+    while (known && use + 1 < n && strncmp(names[use], "3.1", 3)) use++;
+    static ffxOverrideVersion force[2];
+    ffxOverrideVersion &o = force[create == FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION];
+    o = {{FFX_API_DESC_TYPE_OVERRIDE_VERSION, nullptr}, known ? ids[use] : 0};
+    backend.header.pNext = &o.header;
+#endif
+    if (!known || strncmp(names[use], "3.", 2)) return {out_w, out_h};
+    if (!load(link_->most_render_w)) {     /* once the game has been told they stay */
+        if (link_->want_render_w) max_w = std::clamp(link_->want_render_w, 16u, max_w);
+        if (link_->want_render_h) max_h = std::clamp(link_->want_render_h, 16u, max_h);
+    }
+    return {max_w, max_h};
+}
+
 static void open_fsr()
 {
     static ffxCreateContextDescUpscaleVersion version = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION, &backend.header}, FFX_UPSCALER_VERSION};
     static ffxCreateContextDescUpscale d = {};
     d.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE, &version.header};
     d.flags = FFX_UPSCALE_ENABLE_AUTO_EXPOSURE | FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE;
-    d.maxRenderSize = d.maxUpscaleSize = {out_w, out_h};
+    d.maxUpscaleSize = {out_w, out_h};
+    d.maxRenderSize = render_room(FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE);
     ffxReturnCode_t r = ffx.CreateContext(&upscaler, &d.header, nullptr);
     if (r != FFX_API_RETURN_OK) die(LINK_FAILED, "create the upscaler: FFX error %u", r);
     say_version(&upscaler, "upscaler");
@@ -883,7 +946,8 @@ static bool amd_swapchain(HWND window, DXGI_SWAP_CHAIN_DESC1 &d, IDXGIFactory2 *
     static ffxCreateContextDescFrameGenerationVersion version = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION, &backend.header}, FFX_FRAMEGENERATION_VERSION};
     static ffxCreateContextDescFrameGeneration g = {};
     g.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, &version.header};
-    g.displaySize = g.maxRenderSize = {out_w, out_h};
+    g.displaySize = {out_w, out_h};
+    g.maxRenderSize = render_room(FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION);
     g.backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
     ffxReturnCode_t r = ffx.CreateContext(&generator, &g.header, nullptr);
     if (r == FFX_API_RETURN_OK) {
@@ -939,7 +1003,7 @@ static void open_swapchain()
     store(link_->generator, LINK_GEN_AMD);
 
     if (link_->want_generator == LINK_GEN_XESS && xefg_open(window, d, factory)) store(link_->generator, LINK_GEN_XESS);
-    else if (dlss_g || !amd_swapchain(window, d, factory)) {
+    else if (dlss_g || link_->want_generator == LINK_GEN_NONE || !amd_swapchain(window, d, factory)) {
         IDXGISwapChain1 *plain;
         must(factory->CreateSwapChainForHwnd(pr.queue, window, &d, nullptr, nullptr, &plain), "CreateSwapChainForHwnd");
         must(plain->QueryInterface(IID_PPV_ARGS(&swapchain)), "IDXGISwapChain4");
@@ -1013,14 +1077,13 @@ static void say_stats(uint64_t tsc_start, int64_t qpc_start)
     FILETIME a, b, k, u;
     GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u);
     uint64_t cpu = ((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime);
-    DXGI_QUERY_VIDEO_MEMORY_INFO memory = {};
-    if (card) card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memory);   /* this process' */
     double s = (double)(now - last_time) / qpc_freq, frames = std::max<double>((double)d[0], 1), scenes = std::max<double>((double)d[2], 1);
     say("%.0f s: %llu frames, %llu shown; upscaler GPU %.2f ms; CPU ms per frame: upscaling %.3f, presenting %.3f, all threads %.2f; "
-        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures; video memory %.0f MB", s, (unsigned long long)d[0], (unsigned long long)d[1],
+        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures; even pacing %.2f ms; video memory %.0f MB", s, (unsigned long long)d[0], (unsigned long long)d[1],
         (double)d[3] / 1000 / std::max<double>((double)d[4], 1), (double)cycles[0] / cycles_per_ms / scenes, (double)cycles[1] / cycles_per_ms / frames,
         (double)(cpu - last_cpu) / 1e4 / frames, (double)d[5] / 1000 / frames, (double)d[6] / 1000 / std::max<double>((double)d[7], 1),
-        (unsigned long long)d[8], (unsigned long long)d[9], (double)memory.CurrentUsage / (1 << 20));
+        (unsigned long long)d[8], (unsigned long long)d[9], steady_ms_sum / frames, video_memory());
+    steady_ms_sum = 0;
     last_cpu = cpu;
     last_time = now;
 }
@@ -1169,6 +1232,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     store(link_->presented, first_frame);
     shown_before = load(link_->shown);
     store(link_->max_generate, max_generate);
+    store(link_->most_render_w, max_w);
+    store(link_->most_render_h, max_h);
+    if (max_w < out_w || max_h < out_h) say("room for render sizes up to %ux%u", max_w, max_h);
     say("ready after %.0f ms", (double)(qpc() - qpc_start) * 1000 / qpc_freq);
     tell_state(LINK_READY);
     watch(tsc_start, qpc_start);

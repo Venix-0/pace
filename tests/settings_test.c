@@ -32,15 +32,15 @@ int main(void) {
     file(L"rdna3_mlfg.ini", ne);
 
     boot(NULL, NULL);   // a new installation
-    CHECK(g_mode == M_QUALITY && g_fg == 1 && g_sharp_pct == 66 && g_cap == 0 && g_target == 0 && g_corner == 2 && !g_vsync && g_cull == CU_ON && g_pacing && !g_mo_off, "a new installation: mode %d fg %d sharp %g overlay %d", g_mode, g_fg, g_sharp_pct, g_corner);
+    CHECK(g_mode == M_QUALITY && g_fg == 1 && g_sharp_pct == 66 && g_cap == 0 && g_target == 0 && g_corner == 2 && !g_vsync && g_cull == CU_OFF && g_pacing && !g_mo_off, "a new installation: mode %d fg %d sharp %g overlay %d", g_mode, g_fg, g_sharp_pct, g_corner);
     CHECK(line(L"panel.ini", "mode=2") == 1 && line(L"panel.ini", "sharp=66") == 1, "panel.ini not made");
     CHECK(line(L"rdna3_mlfg.ini", "TearFree=0") == 1 && line(L"rdna3_mlfg.ini", "TargetBaseFps=0") == 1 && line(L"rdna3_mlfg.ini", "; NoExcuse") == 1 && line(L"rdna3_mlfg.ini", "QueueCut=Auto") == 1 && line(L"rdna3_mlfg.ini", "AutoVrrCap=2") == 1 && line(L"rdna3_mlfg.ini", "MvJitterCancel=0") == 1, "NoExcuse's file");
 
     // the version before: these two files as they were in use
     const char *old = "boot=20\r\ndev=1\r\nsharp=55\r\npacing=1\r\nminpx=8\r\nx=0\r\ny=0.129167\r\nmip=-0.25\r\ncamjit=1\r\nantilag=1\r\nlatency=1\r\nlatcap=1\r\npacemax=18\r\ntearoff=1\r\naf=0\r\n";
     boot("\r\n\r\n1\r\nquality vsyncoff fpstop_right q0 fg6\r\n", old);
-    CHECK(g_mode == M_QUALITY && g_fg == 1 && !g_vsync && g_corner == 2 && g_motion == 0 && g_cull == CU_ON && g_cap == 0 && g_target == 0, "the old settings.txt");
-    CHECK(g_sharp_pct == 55 && g_mo_min_px == 8 && g_ui_x == 0 && fabsf(g_ui_y - .129167f) < 1e-5f && g_mip_extra == -.25f && g_antilag && g_latshow && g_sp_slow == 18 && g_ui_dev, "the old panel.ini");
+    CHECK(g_mode == M_QUALITY && g_fg == 1 && !g_vsync && g_corner == 2 && g_motion == 0 && g_cull == CU_OFF && g_cap == 0 && g_target == 0, "the old settings.txt");
+    CHECK(g_sharp_pct == 55 && g_mo_min_px == 8 && g_ui_x == 0 && fabsf(g_ui_y - .129167f) < 1e-5f && g_mip_extra == -.25f && g_antilag && g_latshow && g_ui_dev, "the old panel.ini");
     CHECK(line(L"panel.ini", "af=0") == 1 && line(L"panel.ini", "y=0.129167") == 1 && line(L"panel.ini", "counter=2") == 1, "a line is lost");
     s_set(S_MODE, M_PERF); s_set(S_CAP, 90); s_set(S_FPSC, 0); g_mode = g_cap = g_corner = 1;
     menu_boot(); CHECK(g_mode == M_PERF && g_cap == 90 && g_corner == 0 && g_sharp_pct == 55, "the next start: settings.txt came back (mode %d, limit %d, overlay %d)", g_mode, g_cap, g_corner);

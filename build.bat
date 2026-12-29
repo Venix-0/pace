@@ -42,4 +42,6 @@ if exist build\run\libxess.dll (build\run\link_test.exe 1 up=1 || (echo link_tes
 if exist build\run\libxess_fg.dll (for %%s in (2 4 5) do build\run\link_test.exe %%s fg=1 || (echo link_test with XeSS-FG FAILED & exit /b 1))
 "%CC%" -municode -O2 -Wall -static -o build/bridge_test.exe tests/bridge_test.c pace_bridge.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\bridge_test.exe build\run || (echo bridge_test FAILED & exit /b 1)
+"%CC%" -municode -O2 -Wall -static -o build/memory_test.exe tests/memory_test.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
+build\memory_test.exe build\run || (echo memory_test FAILED & exit /b 1)
 echo all tests passed

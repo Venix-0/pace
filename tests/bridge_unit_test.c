@@ -59,7 +59,7 @@ static void open_bridge(UINT w, UINT h) {
     pfg_set_upscaling(0, 0, 0); use_sr(); forget();
     g_scene = g_begun = g_writable = g_vpd_set = g_reactive_clean = 0; g_first = 1;
     CHECK(start(DXGI_FORMAT_R8G8B8A8_UNORM, none, none, 0) == 0, "a helper called none started");
-    g_link->state = LINK_READY; g_link->max_generate = 1;
+    g_link->state = LINK_READY; g_link->max_generate = 1; g_link->want_generator = LINK_GEN_AMD; g_link->most_render_w = w; g_link->most_render_h = h;
     for (int i = F_UPSCALED; i <= F_READ; i++) ID3D11DeviceContext4_Signal(g_ctx, g_f[i], 1u << 30);   // all done in advance
     ID3D11DeviceContext_Flush(ctx);
     CHECK(g_layers_ok, "a shader is missing");
@@ -891,7 +891,7 @@ static void idle_calls(void) {   // before a start and after a stop everything i
     unsigned n, q;
     pfg_hand_over(NULL); pfg_take_scene_from(NULL, NULL, NULL, NULL); pfg_take_scene(NULL, NULL, NULL);
     pfg_next_jitter(&x, &y); pfg_jitter_ahead(3, &x, &y); pfg_use_jitter(0, 0); pfg_input_mark(); pfg_stop();
-    pfg_set_generated(3); pfg_set_vsync(1); pfg_set_shown_limit(0); pfg_set_base_cap(0); pfg_set_short_queue(1); pfg_set_steady(0); pfg_set_steady_max(20);
+    pfg_set_generated(3); pfg_set_vsync(1); pfg_set_shown_limit(0); pfg_set_base_cap(0); pfg_set_short_queue(1); pfg_set_steady(0);
     pfg_set_upscaling(1, 100, 100); pfg_set_upscaling(0, 0, 0); pfg_weapon_layer(NULL, NULL, NULL, NULL); pfg_scope_layer(NULL, NULL, NULL, NULL); pfg_set_passes(NULL);
     pfg_own_time(&a, &b, &c, &n); pfg_queue_waits(&q, &n); pfg_pacing_stats(&a, &b, &c);
     CHECK(x == 0 && !pfg_running() && !pfg_helper_lost() && !pfg_can_restart() && pfg_restart() == 0 && !pfg_frames_shown() && !pfg_most_generated() && !pfg_motion_texture() && !pfg_depth_target() &&
