@@ -16,6 +16,8 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 
 `pace_reflex.h` uses function numbers and a structure from NVIDIA's [NVAPI headers](https://github.com/NVIDIA/nvapi), under the same MIT licence, Copyright (c) 2019-2026, NVIDIA CORPORATION & AFFILIATES. The permission and the disclaimer above apply to it too.
 
+`tests/interop_test.cpp` calls two interfaces of [DXVK](https://github.com/doitsujin/dxvk) by their layout and identifiers (zlib licence, Copyright (c) 2017 Philip Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison). DXVK itself is not in this repository or its releases.
+
 `pace_helper.exe` is also built with the headers of Intel's XeSS SDK (Copyright (C) Intel Corporation). They are not in this repository.
 
 The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:
