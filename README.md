@@ -10,15 +10,17 @@ Arma 3 has neither FSR nor frame generation of its own. Pace adds both without c
 <img src="docs/menu.png" alt="The Pace menu, opened with F11" width="520">
 
 > [!IMPORTANT]
-> **This is the nightly branch**, for trying new things early. It adds a choice of upscaler: **XeSS** and **DLSS** next to FSR. Both are experimental.
+> **This is the nightly branch**, for trying new things early. It adds **XeSS** and **DLSS**, each for upscaling and for frame generation. All four are experimental.
 >
-> | Upscaler | Cards | State |
+> | | Cards | State |
 > |---|---|---|
-> | FSR | as in the [release](https://github.com/Venix-0/pace/releases/latest) | the default, unchanged |
-> | XeSS | any with Shader Model 6.4 | upscales correctly in tests on a Radeon RX 9060 XT, **not played with yet** |
-> | DLSS | NVIDIA RTX | tested only against a stand-in for NVIDIA's DLL, **never on an RTX card**. Reports are welcome. |
+> | FSR, AMD's frame generation, NoExcuse-FG | as in the [release](https://github.com/Venix-0/pace/releases/latest) | the default, unchanged |
+> | XeSS upscaling | any with Shader Model 6.4 | upscales correctly in tests on a Radeon RX 9060 XT, **not played with yet** |
+> | XeSS frame generation | the same; 2x, more only on Intel Arc | generates correct frames in tests on the same card, **not played with yet** |
+> | DLSS upscaling | NVIDIA RTX | tested only against a stand-in for NVIDIA's DLL, **never on an RTX card**. Reports are welcome. |
+> | DLSS frame generation | NVIDIA RTX 40 and later | the same: **never on an RTX card** |
 >
-> Pick one in the F11 menu under *Upscaler*. One that cannot run gives way to FSR, and `pfg_helper.log` says why. Frame generation stays AMD's or NoExcuse-FG's. There is no download for this branch: [build it](#build-from-source), then run `installer\Install.bat` with the two built files next to it.
+> Pick them in the F11 menu under *Upscaler* and *Engine*, in any combination. One that cannot run gives way to AMD's, and `pfg_helper.log` says why. There is no download for this branch: [build it](#build-from-source), then run `installer\Install.bat` with the two built files next to it.
 
 ## Contents
 
@@ -100,7 +102,7 @@ The installer downloads the other parts straight from their makers, and checks t
 | What | From | Checked by |
 |---|---|---|
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
-| Intel XeSS (about 78 MB, optional, it asks first) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
+| Intel XeSS (about 101 MB, optional, it asks first) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
 | NVIDIA DLSS (276 MB, optional, it asks first, only with an RTX card) | [NVIDIA's Streamline](https://github.com/NVIDIA-RTX/Streamline) | a fixed checksum and NVIDIA's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
@@ -119,8 +121,8 @@ The installer downloads the other parts straight from their makers, and checks t
 | `dinput8.dll` | Pace inside the game |
 | `Pace\pace_helper.exe` | the Direct3D 12 program |
 | `Pace\amd_fidelityfx_*.dll` | AMD's FSR and frame generation |
-| `Pace\libxess.dll` | Intel's XeSS, if it is installed |
-| `Pace\sl.*.dll`, `Pace\nvngx_dlss.dll` | NVIDIA's DLSS, if it is installed |
+| `Pace\libxess.dll`, `Pace\libxess_fg.dll`, `Pace\libxell.dll` | Intel's XeSS, if it is installed |
+| `Pace\sl.*.dll`, `Pace\nvngx_dlss*.dll` | NVIDIA's DLSS, if it is installed |
 | `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
 | `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
 | `Pace\shots\` | pictures from *Save FSR picture* |
@@ -151,8 +153,8 @@ Press **F11** in the game. Changes apply at once and are saved, unless the menu 
 
 | Setting | Default | What it does |
 |---|---|---|
-| Multiplier | 2x | Frames shown for each real one: Off, 2x to 6x, or Auto. More than 2x needs NoExcuse-FG and switches to it by itself. |
-| Engine | AMD | *AMD*: 2x. *NoExcuse*: up to 6x. The picture holds for a second when it changes. |
+| Multiplier | 2x | Frames shown for each real one: Off, 2x to 6x, or Auto. On a Radeon, more than 2x needs NoExcuse-FG and switches to it by itself. |
+| Engine | AMD | *AMD*: 2x. *NoExcuse*: up to 6x. *XeSS* and *DLSS* are experimental. A greyed one lacks its files or, for DLSS, an NVIDIA card. The picture holds for a second when it changes. |
 | Shown fps limit | Screen | The most frames shown, and what Auto aims for. NoExcuse only. |
 | Artifact guards | set by NoExcuse | Fewer halos on generated frames for a little more graphics card time. NoExcuse only. |
 | Even pacing | On | Hands frames over at an even beat. Smoother, but costs a little fps. |
@@ -164,7 +166,7 @@ Press **F11** in the game. Changes apply at once and are saved, unless the menu 
 | Real fps limit | None | The most frames Arma itself renders. With AMD's frame generation on and no limit set, Pace uses the screen's refresh rate divided by the multiplier. |
 | Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
 | Culling | On | Does not draw buildings that are fully hidden. |
-| Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. |
+| Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. Off with XeSS frame generation, which brings its own. |
 
 ### Display
 
@@ -189,8 +191,8 @@ flowchart LR
         A["Arma 3"] -->|"draw calls, camera"| B["dinput8.dll<br>collects picture, depth and motion"]
     end
     subgraph helper["pace_helper.exe, Direct3D 12"]
-        C["FSR upscaling"]
-        D["Frame generation<br>AMD or NoExcuse-FG"]
+        C["Upscaling<br>FSR, XeSS or DLSS"]
+        D["Frame generation<br>AMD, NoExcuse-FG,<br>XeSS or DLSS"]
     end
     B -->|"small picture, depth,<br>motion, mask"| C
     C -->|"upscaled picture"| B
@@ -280,6 +282,17 @@ Frame generation works out a frame between two real ones from their pictures, de
 | Multiplier | 2x | 2x to 6x, Auto |
 | Installed | always | only if you agree |
 | Best for | lowest delay, steadiest pacing | high refresh rates |
+
+The two experimental engines on this branch:
+
+| | XeSS | DLSS |
+|---|---|---|
+| Multiplier | 2x, on Intel Arc more | what the card allows |
+| Delay reduction it needs, turned on by itself | Xe Low Latency | Reflex |
+| Needs besides the card | Microsoft Visual C++ Redistributable 14.40 or later | hardware-accelerated GPU scheduling in Windows |
+| Latency in the overlay | yes | not yet |
+
+In a test at 3440 × 1440 with 45 real fps on the RX 9060 XT, XeSS took 27 ms from input to picture and AMD's 26 ms.
 
 ### Pacing and latency
 
@@ -372,7 +385,8 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_antilag.h` | Anti-Lag 2 |
 | `pace_shot.h` | *Save FSR picture* |
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
-| `helper\pace_xess.h`, `helper\pace_dlss.h` | XeSS and DLSS |
+| `helper\pace_xess.h`, `helper\pace_xefg.h` | XeSS upscaling and frame generation |
+| `helper\pace_dlss.h` | DLSS upscaling and frame generation |
 | `installer\` | install and uninstall scripts |
 | `tests\` | tests for each part, with what they check at the top of each file |
 

@@ -1,7 +1,9 @@
 /* Plays the game's side of pace_link.h with Direct3D 11 and checks what pace_helper.exe makes of it.
    Copyright (c) 2026 Venix
 
-   link_test <scenario 1..6 | all> [width height] [options]     exit code 0: all checks passed
+   link_test <scenario 1..7 | all> [width height] [options]     exit code 0: all checks passed
+     up=<0..2> fg=<0..2>: the upscaler and the frame generation to ask for, got=, fgot=: what must run, if another; aside: the window off the screen
+     7, not in all: the generated pictures themselves; for a helper built with -DPACE_TEST_GENERATED, with fg=1
      measure options: gen=<0..6> vsync=<0|1> limit=<us> fps=<n> burn=<threads> load=<shader loops> secs=<n> scale=<render size in %> noexcuse */
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #define NOMINMAX
@@ -19,7 +21,7 @@
 #include "../pace_link.h"
 
 static int width = 1280, height = 720, failed_checks;
-static int want, expect = -1, aside;       /* up=: Link::want_upscaler; got=: the one that must run, if another; aside: the window off the screen */
+static int want, expect = -1, want_fg, expect_fg = -1, aside;
 static std::wstring folder;
 static int64_t freq;
 
@@ -235,6 +237,7 @@ static void make_game()
     l.height = height;
     l.format = C;
     l.want_upscaler = want;
+    l.want_generator = want_fg;
     l.adapter_lo = ad.AdapterLuid.LowPart;
     l.adapter_hi = ad.AdapterLuid.HighPart;
 }
@@ -324,6 +327,14 @@ static void draw(const Pose &p, const Pose &last, int w, int h, const float *jit
     g.ctx->OMSetRenderTargets(3, rt, nullptr);
 }
 
+/* the interface */
+static void draw_bar(ID3D11RenderTargetView *to)
+{
+    D3D11_RECT bar = {width / 4, height - height / 10, width * 3 / 4, height - height / 20};
+    float yellow[4] = {1, .8f, .1f, 1};
+    g.ctx->ClearView(to, yellow, &bar, 1);
+}
+
 static bool wait_presented(uint32_t value)
 {
     int64_t t = qpc();
@@ -379,9 +390,7 @@ static bool frame(const Pose &p, int rw, int rh, uint32_t flags)
         g.ctx->Wait(g.f_upscaled, (uint64_t)n + 1);
         g.ctx->CopyResource(g.final.t, g.up[n & 1].t);
     } else if (!(flags & LINK_NO_SCENE)) g.ctx->CopyResource(g.final.t, g.scene.t);
-    D3D11_RECT bar = {width / 4, height - height / 10, width * 3 / 4, height - height / 20};
-    float yellow[4] = {1, .8f, .1f, 1};
-    g.ctx->ClearView(g.final.rtv, yellow, &bar, 1);
+    draw_bar(g.final.rtv);
     g.ctx->Signal(g.f_final, (uint64_t)n + 1);
     g.ctx->Flush();
     __atomic_store_n(&g.link->final_ready, n + 1, __ATOMIC_RELEASE);
@@ -480,11 +489,9 @@ static void picture_test(const char *name, int rw, int rh, double wanted)
 }
 
 /* What the test's own window shows, without looking at the rest of the desktop. */
-static void window_test()
+static Picture window_picture()
 {
-    for (int i = 0; i < 10; i++) if (!frame(g.last, width, height, LINK_UPSCALE)) return;
-    wait_presented(g.n);
-    Picture want = read_back(g.final.t), got((size_t)width * height * 4);
+    Picture got((size_t)width * height * 4);
     Sleep(100);
     HDC screen = GetDC(g.child), dc = CreateCompatibleDC(screen);
     BITMAPINFO bi = {};
@@ -499,7 +506,15 @@ static void window_test()
     DeleteDC(dc);
     DeleteObject(bmp);
     ReleaseDC(g.child, screen);
-    check(psnr(got, want) > 30, "the window shows FINAL, PSNR dB", psnr(got, want));
+    return got;
+}
+
+static void window_test()
+{
+    for (int i = 0; i < 10; i++) if (!frame(g.last, width, height, LINK_UPSCALE)) return;
+    wait_presented(g.n);
+    double q = psnr(window_picture(), read_back(g.final.t));
+    check(q > 30, "the window shows FINAL, PSNR dB", q);
 }
 
 static void scenario1()
@@ -543,6 +558,7 @@ static void scenario2()
 {
     printf("2: settings\n");
     if (!start_helper()) { check(false, "helper starts"); return; }
+    check((int)g.link->generator == (expect_fg < 0 ? want_fg : expect_fg), "the frame generation in use", g.link->generator);
     uint32_t shown = 0;
     bool ok = true;
     set(0, 0, 0);
@@ -577,7 +593,7 @@ static void scenario2()
     set(0, 0, 0);
     ok &= run(50, width, height, LINK_UPSCALE, &shown);
     check(ok && shown >= 50 && shown <= 52, "generate 0 again: pictures shown for 50 frames", shown);
-    check(g.link->latency_us > 1000 && g.link->latency_us < 60000, "latency, ms", g.link->latency_us / 1000.0);
+    if (g.link->generator != LINK_GEN_DLSS) check(g.link->latency_us > 1000 && g.link->latency_us < 60000, "latency, ms", g.link->latency_us / 1000.0);
     check(g.link->upscale_gpu_us > 20 && g.link->upscale_gpu_us < 20000, "upscaler GPU time, ms", g.link->upscale_gpu_us / 1000.0);
     check(stop_helper(), "helper ends with 0");
     std::string log = read_log();
@@ -870,6 +886,37 @@ static void scenario6(const Options &o)
     if (o.nx) use_dll(false, 0);
 }
 
+/* The window holds the picture generated between the last two frames: it must be the one from halfway between them. */
+static void scenario7()
+{
+    printf("7: generated pictures\n");
+    set(1, 0, 0);
+    if (!start_helper()) { check(false, "helper starts"); return; }
+    const float none[2] = {};
+    for (double fps : {60., 30.}) {
+        int i = 0;
+        for (; i < 90; i++) {
+            if (!frame(path(i / fps), width * 2 / 3, height * 2 / 3, LINK_UPSCALE)) { check(false, "frames run"); return; }
+            Sleep(12);
+        }
+        wait_presented(g.n);
+        Picture shown = window_picture();
+        double q[3];
+        for (int k = 0; k < 3; k++) {      /* the frame before, halfway, the last one */
+            Pose p = path((i - 2 + k * .5) / fps);
+            draw(p, p, width, height, none, 8, 0, true);
+            draw_bar(g.truth.rtv);
+            q[k] = psnr(shown, read_back(g.truth.t));
+        }
+        printf(" camera path at %.0f frames a second: PSNR against the frame before %.1f, halfway %.1f, the last one %.1f dB\n", fps, q[0], q[1], q[2]);
+        check(q[1] > 33, "the picture halfway, PSNR dB", q[1]);   /* 33.6 and 34.2; with the motion reversed 32.3 and 32.7 */
+        check(q[1] > std::max(q[0], q[2]) + 2, "nearer to halfway than to either frame, by dB", q[1] - std::max(q[0], q[2]));
+        size_t at = ((size_t)(height - height * 3 / 40) * width + width / 2) * 4;
+        check(abs(shown[at] - 255) < 12 && abs(shown[at + 1] - 204) < 12 && abs(shown[at + 2] - 26) < 12, "the interface's bar is there, red", shown[at]);
+    }
+    check(stop_helper(), "helper ends with 0");
+}
+
 int main(int argc, char **argv)
 {
     wchar_t path_[1024];
@@ -888,6 +935,7 @@ int main(int argc, char **argv)
         else if (k == "burn") o.burn = (int)v; else if (k == "load") o.load = (int)v; else if (k == "secs") o.secs = (int)v;
         else if (k == "scale") o.scale = (int)v; else if (k == "fps") o.fps = v; else if (k == "noexcuse") o.nx = true;
         else if (k == "up") want = (int)v; else if (k == "got") expect = (int)v; else if (k == "aside") aside = 1;
+        else if (k == "fg") want_fg = (int)v; else if (k == "fgot") expect_fg = (int)v;
         else if (atoi(argv[i]) > 0) (numbers++ ? height : width) = atoi(argv[i]);
         else { printf("unknown option %s\n", argv[i]); return 2; }
     }
@@ -898,6 +946,7 @@ int main(int argc, char **argv)
     if (what == "4" || what == "all") scenario4();
     if (what == "5" || what == "all") scenario5();
     if (what == "6" || what == "all") scenario6(o);
+    if (what == "7") scenario7();
     printf(failed_checks ? "%d checks FAILED\n" : "all checks passed\n", failed_checks);
     return failed_checks ? 1 : 0;
 }

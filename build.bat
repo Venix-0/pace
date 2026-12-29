@@ -37,6 +37,7 @@ copy /y build\pace_helper.exe build\run\ >nul || exit /b 1
 "%CXX%" -std=c++17 -O2 -Wall -Wextra -static -o build/run/link_test.exe tests/link_test.cpp -ld3d11 -ldxgi -ldxguid -ld3dcompiler_47 -lgdi32 -luser32 || exit /b 1
 build\run\link_test.exe all || (echo link_test FAILED & exit /b 1)
 if exist build\run\libxess.dll (build\run\link_test.exe 1 up=1 || (echo link_test with XeSS FAILED & exit /b 1))
+if exist build\run\libxess_fg.dll (for %%s in (2 4 5) do build\run\link_test.exe %%s fg=1 || (echo link_test with XeSS-FG FAILED & exit /b 1))
 "%CC%" -municode -O2 -Wall -static -o build/bridge_test.exe tests/bridge_test.c pace_bridge.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\bridge_test.exe build\run || (echo bridge_test FAILED & exit /b 1)
 echo all tests passed

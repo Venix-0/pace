@@ -62,6 +62,21 @@ int main(int ac, char **av) {
     FILE_IS("libxess.dll", 1); CHECK(can_pick("upscaler", 1), "no XeSS with its file");
     g_restart = 0; s_set(S_UPSCALER, 1); CHECK(g_restart && ini_num(&g_ini, "upscaler", -1) == 1, "XeSS: restart %d", g_restart);
     g_restart = 0; s_set(S_UPSCALER, 1); CHECK(!g_restart, "the same upscaler again restarts"); s_set(S_UPSCALER, 0); g_restart = 0;
+    // the same for the frame generation engines
+    static const char *const XF[] = {"libxess_fg.dll", "libxell.dll"}, *const NG[] = {"sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "nvngx_dlssg.dll", "sl.reflex.dll", "sl.pcl.dll"};
+    for (int i = 0; i < 2; i++) FILE_IS(XF[i], 0);
+    for (int i = 0; i < 6; i++) FILE_IS(NG[i], i != 3);
+    CHECK(can_pick("engine", 0) && can_pick("engine", 1) && !can_pick("engine", 2) && !can_pick("engine", 3), "engines without their files");
+    s_gpu = L"NVIDIA GeForce RTX 4070"; CHECK(!can_pick("engine", 3), "DLSS FG without nvngx_dlssg.dll"); FILE_IS(NG[3], 1); CHECK(can_pick("engine", 3), "no DLSS FG on an RTX");
+    s_set(S_ENGINE, 3); CHECK(g_gen == 2 && pfg_generator() == 2 && !ne_in(), "DLSS FG"); g_restart = 0; s_max = 3; s_set(S_FG, 3); CHECK(s_get(S_ENGINE) == 3 && g_fg == 3 && !g_restart, "DLSS at 4x: engine %g, fg %d, restart %d", s_get(S_ENGINE), g_fg, g_restart); CHECK(!can_pick("fg", 4), "DLSS beyond what it can");
+    s_gpu = L"AMD Radeon RX 9060 XT"; CHECK(!can_pick("engine", 3), "DLSS FG on an AMD card"); s_set(S_FG, 1);
+    for (int i = 0; i < 2; i++) FILE_IS(XF[i], 1);
+    CHECK(can_pick("engine", 2), "no XeSS FG with its files"); g_restart = 0; s_max = 1; s_set(S_ENGINE, 2);
+    CHECK(g_restart && g_gen == 1 && !ne_in() && ne_placed() && ini_num(&g_ini, "generator", -1) == 1 && s_get(S_ENGINE) == 2, "XeSS FG: restart %d, engine %g", g_restart, s_get(S_ENGINE));
+    CHECK(!can_pick("tearfree", 1) && !can_pick("antilag", 1), "NoExcuse's rows or Anti-Lag 2 open with XeSS FG");
+    g_restart = 0; s_set(S_ENGINE, 2); CHECK(!g_restart, "the same engine again restarts"); g_gen = 0; menu_boot(); CHECK(g_gen == 1 && pfg_generator() == 1, "XeSS FG after a restart");
+    s_set(S_FG, 3); CHECK(g_restart && s_get(S_ENGINE) == 1 && !g_gen && g_fg == 3, "4x with XeSS FG on a Radeon: engine %g", s_get(S_ENGINE));
+    s_set(S_ENGINE, 2); s_set(S_ENGINE, 0); CHECK(s_get(S_ENGINE) == 0 && !g_gen && g_fg == 1, "back to AMD's: engine %g", s_get(S_ENGINE)); s_set(S_ENGINE, 1); CHECK(ne_in(), "NoExcuse again"); s_max = 6; s_set(S_FG, 1); g_restart = 0;
     int names = 0, vals = 0;
     for (int i = 0; i < g_nitems; i++) { const MenuItem *t = &ITEMS[i]; if (!t->key || t->type == MENU_ACTION || !strcmp(t->key, "dev")) continue; names++;   // every setting: each value set and read back
         float keep = t->get(t->id); int n = t->type == MENU_CHOICE ? t->n : t->type == MENU_TOGGLE ? 2 : 5;

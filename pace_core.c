@@ -46,7 +46,7 @@ static ULONGLONG g_shot_due;
 static void shot_frame(ID3D11Resource *bb);
 static void pace_off(void);
 static void calls_hook(void);
-static int ne_in(void);
+static int ne_in(void); static const char *engine_name(void);
 
 #include "pace_store.h"
 #include "pace_camera.h"
@@ -87,7 +87,7 @@ int pace_install(HMODULE game, const wchar_t *dir, void (*log)(const char *fmt, 
     win_raw = (__typeof__(win_raw))hook_import(game, "user32.dll", "GetRawInputData", (void *)on_raw);
     if (!win_peek || !win_raw) log("Pace: the game's %s not found: %s", win_peek ? "mouse input is" : "message loop is", win_peek ? "the open menu cannot keep the mouse from it" : "no render size from the menu, no Anti-Lag 2");
     g_size_ok = win_peek && arma_init((const unsigned char *)game, size_want, log);
-    log("Pace: ready. FSR %s, frame generation %s (%s), sharpness %.0f, V-Sync %s, culling %s", MODE[g_mode].name, FG_WORD[g_fg], ne_in() ? "NoExcuse" : "AMD", g_sharp_pct, g_vsync ? "on" : "off", CULL_WORD[g_cull]);
+    log("Pace: ready. FSR %s, frame generation %s (%s), sharpness %.0f, V-Sync %s, culling %s", MODE[g_mode].name, FG_WORD[g_fg], engine_name(), g_sharp_pct, g_vsync ? "on" : "off", CULL_WORD[g_cull]);
     return 1;
 }
 void pace_directinput(void *made) { if (g_ready) menu_di8_created(made); }   // the open menu keeps its keys from the game

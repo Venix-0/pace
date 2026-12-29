@@ -116,24 +116,31 @@ static void limit_send(void) {
     else g_log("Pace: no limit on real frames (screen %.1f Hz, frame generation %s)", hz, FG_WORD[g_fg]);
 }
 
-// ---- The frame generation engine: AMD's own DLL (2x) or NoExcuse-FG (up to 6x), copied over the name the helper loads. A marker
-// file says that it is NoExcuse, also for its .bat files. The choice waits in panel.ini ("engine") until no helper runs: until its
-// restart, or the next start of the game
+// ---- The frame generation engine: 0 AMD's own DLL (2x), 1 NoExcuse-FG (up to 6x), 2 XeSS, 3 DLSS. The first two share the name
+// the helper loads, one is copied over it. A marker file says that it is NoExcuse, also for its .bat files. That choice waits in
+// panel.ini ("engine") until no helper runs: until its restart, or the next start of the game. The other two are g_gen
+static int g_gen;   // 0 the DLL of AMD's name, 1 XeSS, 2 DLSS
 static const wchar_t *const ENGINE[2] = {L"amd_fidelityfx_framegeneration_dx12.dll.amd-original", L"amd_fidelityfx_framegeneration_dx12.dll.noexcuse"}, MARKER[] = L"fg_mfg_on.txt";
-static struct { int known, ne, file[2], xess, dlss; } g_eng;   // what is on the disk: the open menu asks many times a frame
+static struct { int known, ne, file[4], xess, dlss; } g_eng;   // what is on the disk: the open menu asks many times a frame
 static void engine_look(void) {
     g_eng.ne = have(MARKER);
     for (int i = 0; i < 2; i++) g_eng.file[i] = have(ENGINE[i]);
     g_eng.xess = have(L"libxess.dll");
     g_eng.dlss = have(L"sl.interposer.dll") && have(L"sl.common.dll") && have(L"sl.dlss.dll") && have(L"nvngx_dlss.dll");
+    g_eng.file[2] = have(L"libxess_fg.dll") && have(L"libxell.dll");
+    g_eng.file[3] = have(L"sl.interposer.dll") && have(L"sl.common.dll") && have(L"sl.dlss_g.dll") && have(L"nvngx_dlssg.dll") && have(L"sl.reflex.dll") && have(L"sl.pcl.dll");
     g_eng.known = 1;
 }
-static int ne_in(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }
-static int engine_file(int which) { ne_in(); return g_eng.file[which]; }
-static int upscaler_ready(int which) {   // its files are there, and for DLSS an NVIDIA card; whether that is an RTX the helper finds out
-    ne_in();
-    const wchar_t *gpu = pfg_card_name();
-    return which <= 0 || (which == 1 ? g_eng.xess : g_eng.dlss && gpu && wcsstr(gpu, L"NVIDIA"));
+static int ne_placed(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }   // NoExcuse's DLL has AMD's name
+static int ne_in(void) { return ne_placed() && !pfg_generator(); }                  // and is the one that runs
+static int nvidia(void) { const wchar_t *gpu = pfg_card_name(); return gpu && wcsstr(gpu, L"NVIDIA"); }   // whether it is an RTX the helper finds out
+static int engine_file(int which) { ne_placed(); return g_eng.file[which] && (which != 3 || nvidia()); }
+static int engine_chosen(void) { return g_gen ? g_gen + 1 : (int)ini_num(&g_ini, "engine", (float)ne_placed()); }
+static const char *const ENGINE_NAME[4] = {"AMD's own DLL", "NoExcuse", "XeSS", "DLSS"};
+static const char *engine_name(void) { return ENGINE_NAME[engine_chosen() & 3]; }
+static int upscaler_ready(int which) {   // its files are there, and for DLSS an NVIDIA card
+    ne_placed();
+    return which <= 0 || (which == 1 ? g_eng.xess : g_eng.dlss && nvidia());
 }
 static int ne_ready(void) {   // it can take over: its file is there and the card is one it knows (RX 6000 and later)
     static const wchar_t *const OLD[] = {L"RX 4", L"RX 5", L"Vega", L"R9 ", L"R7 "};
@@ -173,22 +180,26 @@ static int engine_put(int ne) {   // no helper runs. 0: it stays as it was
         ne_config();
     } else DeleteFileW(mod_file(MARKER, to));
     engine_look();
-    g_log("Pace: frame generation by %s", ne ? "NoExcuse" : "AMD's own DLL");
+    g_log("Pace: frame generation by %s", ENGINE_NAME[ne]);
     return 1;
 }
 void pace_engine_swap(void) {   // pfg_restart calls it when the old helper has ended
     int want = (int)ini_num(&g_ini, "engine", -1);
-    if (want >= 0 && (want == ne_in() || engine_put(want))) { ini_put(&g_ini, "engine", NULL); ini_save(&g_ini); }
+    if (want >= 0 && (want == ne_placed() || engine_put(want))) { ini_put(&g_ini, "engine", NULL); ini_save(&g_ini); }
 }
-static void engine_pick(int ne) {
-    if (ne == ne_in()) { ini_put(&g_ini, "engine", NULL); return; }   // also takes back a choice that still waits
-    ini_put(&g_ini, "engine", ne ? "1" : "0");
+static void engine_pick(int which) {
+    int runs = pfg_generator() ? (int)pfg_generator() + 1 : ne_placed(), was = engine_chosen();
+    g_gen = which >= 2 ? which - 1 : 0;
+    pfg_set_generator((unsigned)g_gen);
+    ini_put(&g_ini, "engine", which >= 2 || which == ne_placed() ? NULL : which ? "1" : "0");   // NULL also takes back a choice that still waits
+    if (which == runs || which == was) return;
     g_restart = pfg_can_restart();
-    g_log("Pace: frame generation by %s %s", ne ? "NoExcuse" : "AMD's own DLL", g_restart ? "now" : "from the next start of the game");
+    g_log("Pace: frame generation by %s %s", ENGINE_NAME[which], g_restart ? "now" : "from the next start of the game");
 }
 static void fg_apply(int was) {
     pfg_set_generated((uint32_t)g_fg);
-    if (g_fg > 1 && (ne_in() || ne_ready())) engine_pick(1);   // only NoExcuse shows more than 2x
+    // AMD's own shows 2x, XeSS and DLSS what the card allows; NoExcuse more on a Radeon
+    if (g_fg > 1 && (g_gen ? (unsigned)g_fg > pfg_most_generated() && ne_ready() : ne_in() || ne_ready())) engine_pick(1);
     ne_config();
     if (g_fg != was && ne_in()) g_restart = pfg_can_restart();   // to read its file
     limit_send();
@@ -196,7 +207,7 @@ static void fg_apply(int was) {
 
 // ---- All of it to a helper that has just started
 static void choices_send(void) {
-    g_fg = min(g_fg, (int)pfg_most_generated());   // Auto may be saved and AMD's own engine in place
+    g_fg = min(g_fg, (int)pfg_most_generated());   // Auto may be saved and an engine in place that cannot
     pfg_set_generated((uint32_t)g_fg);
     pfg_set_sharpness(g_sharp_pct / 100);
     pfg_set_vsync(g_vsync);

@@ -19,6 +19,6 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:
 
 - AMD's FSR files, under the [FidelityFX SDK licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/Kits/FidelityFX/docs/license.md).
-- Intel XeSS, optional, under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt).
-- NVIDIA DLSS and Streamline, optional, under the [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) and [Streamline's licence](https://github.com/NVIDIA-RTX/Streamline/blob/main/license.txt).
+- Intel XeSS, XeSS-FG and Xe Low Latency, optional, under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt).
+- NVIDIA DLSS, DLSS Frame Generation, Reflex and Streamline, optional, under the [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) and [Streamline's licence](https://github.com/NVIDIA-RTX/Streamline/blob/main/license.txt).
 - NoExcuse-FG by versodv, optional, under [its own licence](https://github.com/versodv/NoExcuse-FG/blob/main/LICENSE) (all rights reserved; personal, non-commercial use).
