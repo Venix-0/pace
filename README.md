@@ -51,7 +51,7 @@ With 2x frame generation about twice as many frames are shown: around 110 in the
 
 **Latency**, from input to picture, with 2x frame generation on: **18 to 21 ms** in the city and **13 ms** in the open. The monitor's own delay is not included. Latency without Pace was not measured.
 
-**Test setup:** Ryzen 5 5600, Radeon RX 9060 XT 16 GB, 3440 × 1440, Quality mode, AMD 2x.
+**Test setup:** Ryzen 5 5600, Radeon RX 9060 XT 16 GB, 3440 × 1440, Quality mode, AMD 2x, **15 km view distance**.
 
 ### Over the project
 
@@ -314,7 +314,6 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 - **Changing the resolution** while playing turns Pace off until the game restarts.
 - **Exclusive full screen** is not used. The game stays in its window, even when Arma asks for full screen.
 - **Tested on one PC only.** Other Radeon cards may work, but nobody has checked.
-- **Distant detail can shimmer** below Native, most of all at low fps. Arma's own FSAA at 4x or 8x nearly removes it, but costs graphics card time.
 - **Generated frames** can show halos around fast-moving things.
 
 ## Troubleshooting
