@@ -497,21 +497,23 @@ static double lead_beat(Lead *l, double beat, double work, double now) {   // be
     return l->kept * LEAD_SLOWER + step;
 }
 static double g_refresh;   // ms, of the screen the game is on; 0 unknown
-static void find_refresh(void) {
+static double screen_rate(HWND window) {   // Hz, 0 unknown
     static DISPLAYCONFIG_PATH_INFO p[32];
     static DISPLAYCONFIG_MODE_INFO m[64];
     UINT32 np = 32, nm = 64;
     MONITORINFOEXW mi = {.cbSize = sizeof mi};
-    g_refresh = 0;
-    if (!GetMonitorInfoW(MonitorFromWindow(g_game_window, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&mi) ||
-        QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p, &nm, m, NULL) != ERROR_SUCCESS) return;
+    double rate = 0;
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&mi) ||
+        QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p, &nm, m, NULL) != ERROR_SUCCESS) return 0;
     for (UINT32 i = 0; i < np; i++) {
         DISPLAYCONFIG_SOURCE_DEVICE_NAME s = {.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof s, p[i].sourceInfo.adapterId, p[i].sourceInfo.id}};
         DISPLAYCONFIG_RATIONAL hz = p[i].targetInfo.refreshRate;
-        if (DisplayConfigGetDeviceInfo(&s.header) == ERROR_SUCCESS && !lstrcmpW(s.viewGdiDeviceName, mi.szDevice) && hz.Numerator)
-            g_refresh = 1000.0 * hz.Denominator / hz.Numerator;
+        if (DisplayConfigGetDeviceInfo(&s.header) == ERROR_SUCCESS && !lstrcmpW(s.viewGdiDeviceName, mi.szDevice) && hz.Numerator && hz.Denominator)
+            rate = (double)hz.Numerator / hz.Denominator;
     }
+    return rate;
 }
+static void find_refresh(void) { double hz = screen_rate(g_game_window); g_refresh = hz > 0 ? 1000 / hz : 0; }
 static double helper_beat(void) {   // ms per real frame, 0 unknown
     double shown = g_link->limit_us / 1000.0;
     if (g_link->vsync) shown = fmax(shown, g_refresh);
@@ -950,6 +952,7 @@ void pfg_set_steady(int on) {
 }
 void pfg_set_steady_max(float percent) { sp_max = 1 + fmin(fmax(percent, 0), 100) / 100; }
 void pfg_pacing_stats(double *work, double *shown, double *vary) { *work = g_stat[0]; *shown = g_stat[1]; *vary = g_stat[2]; }
+double pfg_screen_rate(HWND window) { return screen_rate(window); }
 double pfg_refresh(void) { return g_refresh > 0 ? 1000 / g_refresh : 0; }
 unsigned pfg_most_generated(void) { return g_link ? g_link->max_generate : 0; }
 void pfg_set_upscaler(unsigned which) { g_want_upscaler = which; if (g_link) g_link->want_upscaler = which; }
