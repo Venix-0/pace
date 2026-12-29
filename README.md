@@ -324,16 +324,31 @@ A frame that is finished early and then waits in a queue is old when you see it.
 
 The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
 
+### FSR versions
+
+AMD's DLL picks the newest version the graphics card can run. There is nothing to set.
+
+| Graphics card | Upscaling | AMD's frame generation |
+|---|---|---|
+| RX 9000 series | FSR 4.1 | 4.0 |
+| RX 6000 and RX 7000 series | FSR 4.1, its INT8 model | 3.1 |
+| Others | FSR 3.1. [XeSS](#upscaling) is the better choice there | 3.1 |
+
+`pfg_helper.log` says which versions run.
+
 ### Video memory
 
 The helper needs video memory of its own. At 3440 × 1440 with AMD's frame generation, measured on one PC:
 
 | | *Quality*, 2x | Frame generation off when the game starts |
 |---|---|---|
-| FSR 4 | 688 MB | 406 MB |
-| FSR 3.1, for cards that cannot run FSR 4 | 703 MB | 368 MB |
+| RX 9000 series | 688 MB | 406 MB |
+| RX 6000 and RX 7000 series | 742 MB | 406 MB |
+| Older and other makers' cards, with FSR | 703 MB | 368 MB |
 
-Frame generation that is off is not loaded until you turn it on. FSR 3.1 only gets room for the mode in use. The picture holds for a second when you turn frame generation on for the first time, or pick a mode that needs more room.
+Only the first row was measured on such a card. For the others the RX 9060 XT was made to use the [versions](#fsr-versions) they get.
+
+Frame generation that is off is not loaded until you turn it on. The 3.1 versions only get room for the mode in use. The picture holds for a second when you turn frame generation on for the first time, or pick a mode that needs more room.
 
 ### Culling
 

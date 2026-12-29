@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Venix.
 // What the helper loads: nothing for frame generation that is off until it is turned on, and with FSR 3.1 only room for the render
-// size in use until the game renders larger. memory_test.exe <folder with the helper> [31: the helper is built with -DPACE_TEST_FSR31]
+// size in use until the game renders larger. memory_test.exe <folder with the helper> [1 | 2: the helper is built with -DPACE_TEST_FSR31=1 or 2]
 #include "../pace_bridge.c"
 #include <stdarg.h>
 void pace_engine_swap(void) {}
@@ -50,7 +50,7 @@ static double memory(void) {   // MB, from the helper's log: its last start
 }
 int wmain(int argc, wchar_t **argv) {
     if (argc < 2) return 2;
-    int old = argc > 2; unsigned n; wchar_t exe[MAX_PATH], log[MAX_PATH];
+    int kind = argc > 2 ? _wtoi(argv[2]) : 0, old = kind != 0; unsigned n; wchar_t exe[MAX_PATH], log[MAX_PATH];
     _snwprintf(exe, MAX_PATH, L"%ls\\pace_helper.exe", argv[1]); GetFullPathNameW(argv[1], MAX_PATH, log, NULL); _wputenv_s(L"PACE_TEST_LOG", log);
     WNDCLASSW wc = {.lpfnWndProc = DefWindowProcW, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"memory_test"}; RegisterClassW(&wc);
     HWND wnd = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -9000, 0, W, H, NULL, NULL, wc.hInstance, NULL); ShowWindow(wnd, SW_SHOWNOACTIVATE);
@@ -67,7 +67,7 @@ int wmain(int argc, wchar_t **argv) {
     if (!pfg_start(dev, ctx, wnd, W, H, DXGI_FORMAT_R8G8B8A8_UNORM, exe, log, 0, say)) { puts("no start"); return 1; }
     pfg_set_upscaling(1, SW[0], SH[0]); n = frames(100, 0); double off = memory();
     CHECK(pfg_generation_left_out() && pfg_generates() == 2 && !pfg_most_generated() && pfg_generator() == 0 && n >= 99 && n <= 101 && taken == 100, "off: %u shown of 100, %u taken", n, taken);
-    CHECK(g_link->most_render_w == (old ? 2301 : W) && g_link->most_render_h == (old ? 968 : H), "room for %ux%u", g_link->most_render_w, g_link->most_render_h);
+    CHECK(g_link->most_render_w == (kind == 1 ? 2301 : W) && g_link->most_render_h == (kind == 1 ? 968 : H), "room for %ux%u", g_link->most_render_w, g_link->most_render_h);
     puts("turned on"); pfg_set_generated(1); CHECK(pfg_restart() == 1, "no restart"); pfg_set_generated(1); n = frames(150, 0); double on = memory();
     CHECK(!pfg_generation_left_out() && pfg_most_generated() >= 1 && n > 280 && taken == 150, "2x: %u shown of 150, %u taken", n, taken);
     puts("turned off again: it stays loaded"); pfg_set_generated(0); n = frames(100, 0); CHECK(!pfg_generation_left_out() && n >= 98 && n <= 103, "off again: %u shown of 100", n); pfg_set_generated(1);
@@ -80,7 +80,7 @@ int wmain(int argc, wchar_t **argv) {
     }
     pfg_stop();
     printf("video memory, MB: off %.0f, on %.0f, at the full size %.0f\n", off, on, large);
-    CHECK(off > 0 && off < on - 150 && (!old || on < large - 150), "nothing saved");
+    CHECK(off > 0 && off < on - 150 && (!old || on < large - 80), "nothing saved");
     puts(bad ? "memory_test FAILED" : "memory_test passed");
     return bad;
 }

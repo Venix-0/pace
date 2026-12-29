@@ -868,8 +868,9 @@ static void say_version(ffxContext *context, const char *what)
 
 static ffxCreateBackendDX12Desc backend;
 
-/* The largest render size to ask AMD's DLLs for. FSR 4 takes the same memory whatever it is; FSR 3.1, on cards that cannot run 4,
-   keeps its pictures at this size: at 3440x1440 room for Quality instead of the full size saves 230 MB. */
+/* The largest render size to ask AMD's DLLs for. Their versions 4 take the same memory whatever it is, 3.1 keeps its pictures at this
+   size. Upscaling is 4.1 on the RX 6000 series and later (its INT8 model before the 9000 series, AMD's DLL chooses), frame
+   generation 4 on the 9000 series only; other cards get 3.1. */
 static FfxApiDimensions2D render_room(uint64_t create)
 {
     uint64_t n = 16, ids[16];
@@ -883,8 +884,9 @@ static FfxApiDimensions2D render_room(uint64_t create)
     q.versionNames = names;
     bool known = ffx.Query(nullptr, &q.header) == FFX_API_RETURN_OK && n;
     uint64_t use = 0;                      /* the first is the one it takes by itself */
-#ifdef PACE_TEST_FSR31
-    while (known && use + 1 < n && strncmp(names[use], "3.1", 3)) use++;
+#ifdef PACE_TEST_FSR31                     /* as on an older card; 2: an RX 6000 or 7000, only frame generation is 3.1 */
+    bool older = PACE_TEST_FSR31 != 2 || create == FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
+    while (older && known && use + 1 < n && strncmp(names[use], "3.1", 3)) use++;
     static ffxOverrideVersion force[2];
     ffxOverrideVersion &o = force[create == FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION];
     o = {{FFX_API_DESC_TYPE_OVERRIDE_VERSION, nullptr}, known ? ids[use] : 0};
