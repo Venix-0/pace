@@ -1,8 +1,9 @@
 # Installs or removes Pace for Arma 3. Copyright (c) 2026 Venix. MIT licence.
 # AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page,
-# XeSS and DLSS (optional, DLSS experimental) from Intel's and NVIDIA's.
+# XeSS and DLSS (optional, DLSS experimental) from Intel's and NVIDIA's, MFG-Unlocker (optional) from its author's releases page.
 param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask',
-      [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask', [ValidateSet('ask', 'yes', 'no')][string]$DLSS = 'ask')
+      [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask', [ValidateSet('ask', 'yes', 'no')][string]$DLSS = 'ask',
+      [ValidateSet('ask', 'yes', 'no')][string]$MfgUnlocker = 'ask')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads many times slower
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -11,6 +12,9 @@ $Fg = 'amd_fidelityfx_framegeneration_dx12.dll'
 $XessFrom = 'https://raw.githubusercontent.com/intel/xess/v3.0.2'
 $SlZip = 'https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip'
 $SlHash = '32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B'
+# it knows certain versions of NVIDIA's files: change the two together
+$MuTag = 'v1.8.2'; $MuFrom = 'https://github.com/dashdogy/MFG-Unlocker'
+$MuHash = 'B8CD74E4AED75478E0A93E81E66C26FCB3E4EE22EA4533E3D95DF4B2F16C1A35'
 $XessFiles = 'libxess.dll', 'libxess_fg.dll', 'libxell.dll'
 $SlFiles = 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'nvngx_dlss.dll', 'sl.dlss_g.dll', 'nvngx_dlssg.dll', 'sl.reflex.dll', 'sl.pcl.dll'
 
@@ -115,10 +119,11 @@ try {
                 $more += 'xess'
             } catch { Write-Host "  XeSS was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
+        $rtx = @((Get-CimInstance Win32_VideoController).Name) -match 'NVIDIA.*RTX'
         if ($DLSS -eq 'ask') {
             $DLSS = 'no'
-            if ((Get-CimInstance Win32_VideoController).Name -match 'NVIDIA.*RTX') {
-                Write-Host "`nNVIDIA DLSS (experimental, never tried on a real RTX card yet) is another upscaler and, on RTX 40 and later, another frame generation. The download is 276 MB, 70 MB stay."
+            if ($rtx) {
+                Write-Host "`nNVIDIA DLSS is what Pace uses on your RTX card if you install it. Experimental: Pace's DLSS has never been tried on a real RTX card yet. The download is 276 MB, 70 MB stay."
                 Write-Host 'Its licence: https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt'
                 if ((Read-Host 'Download it from NVIDIA and accept its licence? (y/n)') -match '^y') { $DLSS = 'yes' }
             }
@@ -139,6 +144,28 @@ try {
                 foreach ($f in $SlFiles) { Test-Signer "$tmp\dlss\$f" 'NVIDIA Corporation' }
                 $more += 'dlss'
             } catch { Write-Host "  DLSS was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+        # DLSS frame generation on RTX 20 and 30, more than 2x on RTX 40; RTX 50 needs no help
+        if ($more -notcontains 'dlss') { $MfgUnlocker = 'no' }
+        if ($MfgUnlocker -eq 'ask') {
+            $MfgUnlocker = 'no'
+            if ($rtx -notmatch 'GeForce RTX 50') {
+                Write-Host "`nMFG-Unlocker by dashdogy (7 MB) adds DLSS frame generation to RTX 20 and RTX 30 cards, and 3x to 6x to RTX 40. Recommended for them."
+                Write-Host 'It is a separate program, not from NVIDIA, that changes NVIDIA''s files in memory. Its author says: not in games with an anti-cheat.'
+                Write-Host "Its licence: $MuFrom/blob/$MuTag/LICENSE"
+                if ((Read-Host 'Download it from its author and accept its licence? (y/n)') -match '^y') { $MfgUnlocker = 'yes' }
+            }
+        }
+        if ($MfgUnlocker -eq 'yes') {
+            try {
+                $null = New-Item -ItemType Directory "$tmp\mfg", "$tmp\mfgzip"
+                Get-File "$MuFrom/releases/download/$MuTag/MFGUnlocker-$MuTag.zip" "$tmp\mfg.zip"
+                if ((Get-FileHash -LiteralPath "$tmp\mfg.zip").Hash -ne $MuHash) { throw 'the checksum is wrong' }
+                Expand-Archive -LiteralPath "$tmp\mfg.zip" "$tmp\mfgzip"
+                foreach ($f in 'LICENSE', 'NOTICE.md') { Get-File "$MuFrom/raw/$MuTag/$f" "$tmp\mfg\MFG-Unlocker_$($f -replace '\.md$').txt" }
+                Copy-Item -LiteralPath "$tmp\mfgzip\MFGUnlocker.dll" "$tmp\mfg"
+                $more += 'mfg'
+            } catch { Write-Host "  MFG-Unlocker was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
         if ((Test-Path -LiteralPath $dll) -and -not (Test-Pace $dll)) { Move-Item -LiteralPath $dll $other -Force; Write-Host "`nAnother mod's dinput8.dll is kept as dinput8.dll.before_pace." }
@@ -163,7 +190,7 @@ try {
         Copy-Item -LiteralPath "$PSScriptRoot\pace_helper.exe" $dir -Force
         Copy-Item -LiteralPath "$PSScriptRoot\dinput8.dll" $dll -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })$(if ($more -contains 'xess') { ', XeSS' })$(if ($more -contains 'dlss') { ', DLSS' })." -ForegroundColor Green
+    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })$(if ($more -contains 'xess') { ', XeSS' })$(if ($more -contains 'dlss') { ', DLSS' })$(if ($more -contains 'mfg') { ", MFG-Unlocker $MuTag" })." -ForegroundColor Green
     Write-Host 'Turn BattlEye off in the Arma 3 Launcher, start the game and press F11.'
     if ($ne -and -not ((Get-CimInstance Win32_VideoController).Name -match 'RX 90')) { Write-Host 'On RX 6000 and RX 7000 cards NoExcuse-FG also needs its own setup_shaders.bat, from its zip, run once.' }
 } catch { Write-Host "`n$($_.Exception.Message)" -ForegroundColor Red; exit 1 }

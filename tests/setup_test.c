@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Venix.
 // The first start's settings for a card and a screen, when they are taken, and the test report: what is in it and that no names are.
 // setup_test.exe [folder with pace_helper.exe and AMD's DLLs]: also a first start with the real helper, and one that fails.
+// setup_test.exe <folder> dlss: the first start of an RTX card, with a helper built with -DPACE_TEST_NVIDIA and mock_streamline.cpp there.
 #define pfg_refresh t_hz
 #define pfg_card_name t_card
 #define pfg_screen_rate t_rate
@@ -13,6 +14,29 @@ static char said[1 << 16];
 static void say(const char *fmt, ...) { va_list a; va_start(a, fmt); size_t n = strlen(said); if (n < sizeof said - 2100) { vsnprintf(said + n, 2000, fmt, a); strcat(said, "\n"); } va_end(a); }
 static void file(const wchar_t *path, const char *text) { FILE *f = _wfopen(path, L"wb"); fputs(text, f); fclose(f); }
 static void start(const char *panel) { wchar_t p[MAX_PATH]; if (panel) file(mod_file(L"panel.ini", p), panel); else DeleteFileW(mod_file(L"panel.ini", p)); g_mode = g_fg = 3; menu_boot(); }
+static HWND window(void) {
+    WNDCLASSW wc = {.lpfnWndProc = DefWindowProcW, .lpszClassName = L"setup_test"}; RegisterClassW(&wc);
+    HWND w = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -8000, 0, 1920, 1080, NULL, NULL, NULL, NULL); ShowWindow(w, SW_SHOWNOACTIVATE);
+    return w;
+}
+static const char *const NG[] = {"sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll", "sl.dlss_g.dll", "nvngx_dlssg.dll", "sl.reflex.dll", "sl.pcl.dll"};
+// A card with DLSS chosen: it runs, and one that takes the helper down is dropped for good
+static void rtx_start(const char *from) {
+    wchar_t p[MAX_PATH], q[MAX_PATH]; WIN32_FIND_DATAW f; ID3D11Device *dev;
+    _snwprintf(q, MAX_PATH, L"%hs\\*.*", from); HANDLE h = FindFirstFileW(q, &f);
+    do if (wcsstr(f.cFileName, L".dll") || wcsstr(f.cFileName, L".exe")) { _snwprintf(q, MAX_PATH, L"%hs\\%ls", from, f.cFileName); CopyFileW(q, mod_file(f.cFileName, p), FALSE); } while (FindNextFileW(h, &f));
+    FindClose(h);
+    for (int i = 0; i < 7; i++) { _snwprintf(q, MAX_PATH, L"%hs", NG[i]); if (!have(q)) file(mod_file(q, p), ""); }
+    if (FAILED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL))) { bad++; return; }
+    card = L"NVIDIA GeForce RTX 4060"; hz = 144; folder_find();
+    for (int crash = 0; crash < 2; crash++) {
+        SetEnvironmentVariableA("PACE_MOCK", crash ? "crash" : "all"); g_running = 0; g_eng.known = 0; *said = 0; start("mode=2\r\nfg=1\r\nupscaler=2\r\ngenerator=2\r\n");   // what the first start saves: setup_pick, checked below
+        CHECK(bridge_on((IUnknown *)dev, window(), 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && g_running == 1 && pfg_running(), "%s: Pace is off: %s", crash ? "crash" : "DLSS", said);
+        if (!crash) CHECK(g_upscaler == 2 && g_gen == 2 && wcsstr(pfg_upscaler_name(), L"DLSS") && pfg_generator() == 2 && pfg_most_generated() == 5, "no DLSS on an RTX card: %d %d %s", g_upscaler, g_gen, said);
+        else CHECK(g_upscaler == 1 && g_gen == 0 && !pfg_generator() && ini_num(&g_ini, "upscaler", 9) == 1 && ini_num(&g_ini, "generator", 9) == 0 && strstr(said, "failed with DLSS"), "not XeSS (its file is there) after a crash: %d %d %s", g_upscaler, g_gen, said);
+        pace_off();
+    }
+}
 int main(int argc, char **argv) {
     g_log = say;
     wchar_t p[MAX_PATH], q[MAX_PATH]; GetTempPathW(MAX_PATH - 60, g_dir); _snwprintf(g_dir + wcslen(g_dir), 50, L"pace_setup_%lu", GetCurrentProcessId());
@@ -33,6 +57,23 @@ int main(int argc, char **argv) {
             CHECK(s.mode == T[i].mode && s.upscaler == (there && T[i].xess) && s.fg == T[i].fg && s.gen == (there && T[i].card && wcsstr(T[i].card, L"Intel")), "%ls at %ux%u, %d Hz: mode %d, upscaler %d, fg %d, generator %d", T[i].card ? T[i].card : L"-", T[i].w, T[i].h, T[i].hz, s.mode, s.upscaler, s.fg, s.gen);
         }
     }
+    // DLSS for every RTX, its frame generation from RTX 40 on, with MFG-Unlocker for all
+    for (int i = -1; i < 7; i++) { _snwprintf(q, MAX_PATH, L"%hs", i < 0 ? "sl.interposer.dll" : NG[i]); file(mod_file(q, p), ""); }
+    for (int unlock = 0; unlock < 2; unlock++) {
+        if (unlock) file(mod_file(L"MFGUnlocker.dll", p), "");
+        g_eng.known = 0;
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+            const wchar_t *c = T[i].card ? T[i].card : L"-"; int tx = wcsstr(c, L"RTX ") != NULL, up = tx ? 2 : T[i].xess;
+            int gen = wcsstr(c, L"Intel") ? 1 : tx && (unlock || wcsstr(c, L"RTX 4") || wcsstr(c, L"RTX 5")) ? 2 : 0;
+            Setup s = setup_pick(T[i].card, T[i].gb, T[i].w, T[i].h, T[i].hz);
+            CHECK(s.mode == T[i].mode && s.fg == T[i].fg && s.upscaler == up && s.gen == gen, "%ls with DLSS, MFG-Unlocker %d: upscaler %d, generator %d", c, unlock, s.upscaler, s.gen);
+        }
+    }
+    card = L"NVIDIA GeForce RTX 3060"; CHECK(engine_file(3), "no DLSS frame generation with MFG-Unlocker"); DeleteFileW(mod_file(L"MFGUnlocker.dll", p)); g_eng.known = 0;
+    CHECK(!engine_file(3) && upscaler_ready(2), "an RTX 3060 without MFG-Unlocker: engine %d, upscaler %d", engine_file(3), upscaler_ready(2));
+    for (int i = -1; i < 7; i++) { _snwprintf(q, MAX_PATH, L"%hs", i < 0 ? "sl.interposer.dll" : NG[i]); DeleteFileW(mod_file(q, p)); }
+    g_eng.known = 0; card = L"AMD Radeon RX 9060 XT";
+    if (argc > 2) { rtx_start(argv[1]); puts(bad ? "setup_test dlss FAILED" : "setup_test dlss passed"); return bad; }
     // once, and only with nothing chosen before
     start(NULL); CHECK(ini_num(&g_ini, "setup", 0) == 1, "a new installation is not set up"); menu_boot(); CHECK(ini_num(&g_ini, "setup", 0) == 1, "forgotten when the game ended before its window");
     hz = 60; setup_first(NULL, 1920, 1080); CHECK(!ini_line(&g_ini, "setup") && g_fg == 0 && ini_num(&g_ini, "fg", -1) == 0 && strstr(said, "first start"), "not set up: fg %d", g_fg);
@@ -65,8 +106,8 @@ int main(int argc, char **argv) {
     }
     _snwprintf(q, MAX_PATH, L"%ls\\pace.log", g_dir); DeleteFileW(q); CHECK(report_save("a test"), "no report without a log");
     if (argc > 1) {
-        ID3D11Device *dev; WNDCLASSW wc = {.lpfnWndProc = DefWindowProcW, .lpszClassName = L"setup_test"}; RegisterClassW(&wc);
-        HWND w = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -8000, 0, 1920, 1080, NULL, NULL, NULL, NULL); ShowWindow(w, SW_SHOWNOACTIVATE);
+        ID3D11Device *dev;
+        HWND w = window();
         static const char *const DLL[] = {"pace_helper.exe", "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"};
         for (int i = 0; i < 4; i++) { _snwprintf(q, MAX_PATH, L"%hs\\%hs", argv[1], DLL[i]); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, DLL[i]); CHECK(CopyFileW(q, p, FALSE), "%hs is missing", DLL[i]); }
         if (FAILED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL))) return 9;

@@ -1,5 +1,5 @@
 /* NVIDIA's part of the helper, through Streamline 2.14: DLSS on every RTX card, DLSS frame generation with Reflex on RTX 40 and
-   later. Experimental: it has only run against tests/mock_streamline.cpp, never on an NVIDIA card. Included by pace_helper.cpp.
+   later, with MFG-Unlocker on all of them. Experimental: it has only run against tests/mock_streamline.cpp, never on an NVIDIA card. Included by pace_helper.cpp.
    Copyright (c) 2026 Venix. Written from NVIDIA's programming guides. Needs NVIDIA's sl.interposer.dll and sl.common.dll beside
    pace_helper.exe, for DLSS sl.dlss.dll and nvngx_dlss.dll, for frame generation sl.dlss_g.dll, nvngx_dlssg.dll, sl.reflex.dll and
    sl.pcl.dll; they are loaded only when one of the two is chosen.
@@ -53,6 +53,22 @@ static void nv_message(sl::LogType type, const char *text)
     static std::atomic<int> lines;
     if (type == sl::LogType::eInfo || lines++ >= 40) return;
     say("Streamline: %.*s", (int)strcspn(text, "\r\n"), text);
+}
+
+/* MFG-Unlocker by dashdogy (MIT licence, github.com/dashdogy/MFG-Unlocker), if its DLL is there: DLSS frame generation on RTX 20 and
+   30, more than 2x on RTX 40. It changes NVIDIA's DLLs in this process while they load, so it has to come before them, and follows
+   what is asked of Streamline. Its menu and its part for games without DLSS stay off: the window here never gets a key. */
+static void nv_unlock(const wchar_t *gpu)
+{
+    std::wstring dll = folder + L"MFGUnlocker.dll", ini = folder + L"MFG-Unlocker";
+    if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES || wcsstr(gpu, L"GeForce RTX 50")) return;   /* those need no help */
+    CreateDirectoryW(ini.c_str(), nullptr);
+    ini += L"\\RTX40MFG-UI.ini";
+    static const wchar_t *const quiet[][3] = {{L"Overlay", L"FirstLaunchMenuShown", L"1"}, {L"Overlay", L"MenuOnOutputFrames", L"0"},
+                                              {L"Overlay", L"ToggleKey", L"135"}, {L"SceneFeed", L"Enabled", L"0"}};   /* 135: F24 */
+    for (auto &q : quiet) WritePrivateProfileStringW(q[0], q[1], q[2], ini.c_str());
+    if (LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)) say("NVIDIA: MFG-Unlocker is loaded");
+    else say("NVIDIA: MFGUnlocker.dll could not be loaded, error %lu", GetLastError());
 }
 
 /* What cannot run stays false: FSR and AMD's frame generation are used then. */

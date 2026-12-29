@@ -1,7 +1,7 @@
 /* A stand-in for NVIDIA's sl.interposer.dll, to run the helper's DLSS code on a card that has none: it checks what it is given,
    "upscales" by repeating the picture and counts frames as shown. Complaints go to pfg_helper.log as "Streamline: MOCK". The helper
    must be built with -DPACE_TEST_NVIDIA. PACE_MOCK = all (default), sr (no frame generation), refuse (DLSS stops working after 200
-   frames), pink (frame generation reports a fault after 200), none (does not start). Copyright (c) 2026 Venix */
+   frames), pink (frame generation reports a fault after 200), none (does not start), crash (takes the helper down with it). Copyright (c) 2026 Venix */
 #include <windows.h>
 #include <d3d12.h>
 #include <math.h>
@@ -48,6 +48,7 @@ API slInit(const sl::Preferences &p, uint64_t version)
 {
     GetEnvironmentVariableA("PACE_MOCK", mode, sizeof mode);
     report = p.logMessageCallback;
+    if (!strcmp(mode, "crash")) TerminateProcess(GetCurrentProcess(), 3);
     if (!strcmp(mode, "none")) return Result::eErrorNoSupportedAdapterFound;
     if (version != sl::kSDKVersion || !p.projectId || !(p.flags & sl::PreferenceFlags::eUseManualHooking)
         || (p.flags & sl::PreferenceFlags::eAllowOTA) || p.renderAPI != sl::RenderAPI::eD3D12) wrong("slInit's preferences", 0);

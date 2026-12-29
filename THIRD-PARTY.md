@@ -21,4 +21,5 @@ The installer downloads these from their owners. They are not part of Pace and a
 - AMD's FSR files, under the [FidelityFX SDK licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/Kits/FidelityFX/docs/license.md).
 - Intel XeSS, XeSS-FG and Xe Low Latency, optional, under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt).
 - NVIDIA DLSS, DLSS Frame Generation, Reflex and Streamline, optional, under the [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) and [Streamline's licence](https://github.com/NVIDIA-RTX/Streamline/blob/main/license.txt).
+- MFG-Unlocker by dashdogy, optional, under the [MIT licence](https://github.com/dashdogy/MFG-Unlocker/blob/main/LICENSE), with parts of others under [their own](https://github.com/dashdogy/MFG-Unlocker/blob/main/NOTICE.md).
 - NoExcuse-FG by versodv, optional, under [its own licence](https://github.com/versodv/NoExcuse-FG/blob/main/LICENSE) (all rights reserved; personal, non-commercial use).

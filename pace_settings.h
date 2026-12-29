@@ -155,11 +155,11 @@ static const wchar_t *const N_TABS[] = {L"Image", L"Motion", L"Frames", L"NoExcu
 const MenuItem ITEMS[] = {
     HEAD(0, L"UPSCALING"),
     CHOICE(0, "mode", L"Mode", N_MODE, 2, s_on, 0, L"Native: best image. Quality and below: Arma renders smaller, the upscaler rebuilds it.") S_MODE},
-    CHOICE(0, "upscaler", L"Upscaler", N_UP, 0, s_on, 0, L"AMD's FSR or Intel's XeSS. Experimental: DLSS, on RTX cards.") S_UPSCALER},
+    CHOICE(0, "upscaler", L"Upscaler", N_UP, 0, s_on, 0, L"AMD's FSR or Intel's XeSS. Experimental: NVIDIA's DLSS, on RTX cards.") S_UPSCALER},
     SLIDER(0, "sharp", L"Sharpness", 0, 100, 1, 66, L"%.0f %%", L"Off", up_on, 0, L"Sharpens the finished picture. Too much makes leaves and wires shimmer.") S_SHARP},
     HEAD(0, L"FRAME GENERATION"),
     CHOICE(0, "fg", L"Multiplier", N_FG, 1, s_on, 0, L"Shown frames for each real one. 2x is the steadiest. More than 2x changes to NoExcuse by itself.") S_FG},
-    CHOICE(0, "engine", L"Engine", N_ENG, 0, s_on, 0, L"AMD 2x, NoExcuse up to 6x, XeSS 2x. Experimental: DLSS, RTX 40 and later.") S_ENGINE},
+    CHOICE(0, "engine", L"Engine", N_ENG, 0, s_on, 0, L"AMD 2x, NoExcuse up to 6x, XeSS 2x. Experimental: DLSS up to 6x, on RTX cards.") S_ENGINE},
     SLIDER(0, "target", L"Shown fps limit", 0, 360, 5, 0, L"%.0f fps", L"Screen", ne_on, MENU_LAZY, L"The most frames shown, and what Auto aims for. NoExcuse only.") S_TARGET},
     TOGGLE(0, "guards", L"Artifact guards", 1, ne_on, 0, L"Fewer halos on generated frames, a little more GPU time. NoExcuse only.") S_GUARDS},
     TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Shows the frames at an even beat when Arma's are uneven. Costs no fps.") S_PACING},

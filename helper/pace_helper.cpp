@@ -812,7 +812,10 @@ static void open_device()
     if ((upscale || generate) && d.VendorId != 0x10de) say("NVIDIA: DLSS needs an RTX card");
     else
 #endif
-    if (upscale || generate) nv_open(d.AdapterLuid, upscale, generate);
+    if (upscale || generate) {
+        if (generate) nv_unlock(d.Description);
+        nv_open(d.AdapterLuid, upscale, generate);
+    }
 }
 
 static void open_textures()

@@ -121,7 +121,7 @@ static void limit_send(void) {
 // panel.ini ("engine") until no helper runs: until its restart, or the next start of the game. The other two are g_gen
 static int g_gen;   // 0 the DLL of AMD's name, 1 XeSS, 2 DLSS
 static const wchar_t *const ENGINE[2] = {L"amd_fidelityfx_framegeneration_dx12.dll.amd-original", L"amd_fidelityfx_framegeneration_dx12.dll.noexcuse"}, MARKER[] = L"fg_mfg_on.txt";
-static struct { int known, ne, file[4], xess, dlss; } g_eng;   // what is on the disk: the open menu asks many times a frame
+static struct { int known, ne, file[4], xess, dlss, unlock; } g_eng;   // what is on the disk: the open menu asks many times a frame
 static void engine_look(void) {
     g_eng.ne = have(MARKER);
     for (int i = 0; i < 2; i++) g_eng.file[i] = have(ENGINE[i]);
@@ -129,12 +129,19 @@ static void engine_look(void) {
     g_eng.dlss = have(L"sl.interposer.dll") && have(L"sl.common.dll") && have(L"sl.dlss.dll") && have(L"nvngx_dlss.dll");
     g_eng.file[2] = have(L"libxess_fg.dll") && have(L"libxell.dll");
     g_eng.file[3] = have(L"sl.interposer.dll") && have(L"sl.common.dll") && have(L"sl.dlss_g.dll") && have(L"nvngx_dlssg.dll") && have(L"sl.reflex.dll") && have(L"sl.pcl.dll");
+    g_eng.unlock = have(L"MFGUnlocker.dll");
     g_eng.known = 1;
 }
 static int ne_placed(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }   // NoExcuse's DLL has AMD's name
 static int ne_in(void) { return ne_placed() && !pfg_generator(); }                  // and is the one that runs
 static int nvidia(void) { const wchar_t *gpu = pfg_card_name(); return gpu && wcsstr(gpu, L"NVIDIA"); }   // whether it is an RTX the helper finds out
-static int engine_file(int which) { ne_placed(); return g_eng.file[which] && (which != 3 || nvidia()); }
+// DLSS frame generation: RTX 40 and later by themselves, 20 and 30 with MFG-Unlocker. shortcut: the old Quadro RTX 4000 passes too, the helper refuses it
+static int dlss_fg(const wchar_t *gpu) {
+    const wchar_t *rtx = gpu ? wcsstr(gpu, L"RTX ") : NULL;
+    ne_placed();
+    return g_eng.file[3] && rtx && (g_eng.unlock || _wtoi(rtx + 4) >= 4000);
+}
+static int engine_file(int which) { ne_placed(); return which == 3 ? dlss_fg(pfg_card_name()) : g_eng.file[which]; }
 static int engine_chosen(void) { return g_gen ? g_gen + 1 : (int)ini_num(&g_ini, "engine", (float)ne_placed()); }
 static const char *const ENGINE_NAME[4] = {"AMD's own DLL", "NoExcuse", "XeSS", "DLSS"};
 static const char *engine_name(void) { return ENGINE_NAME[engine_chosen() & 3]; }

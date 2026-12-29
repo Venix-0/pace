@@ -126,10 +126,19 @@ static int report_save(const char *why) {
     put_card(&o);
     report_put(&o, "Screen: %ux%u, %.0f Hz; Arma renders %ux%u\r\n", g_out_w, g_out_h, pfg_refresh(), g_render_w, g_render_h);
     report_put(&o, "Running: upscaling %ls %s, frame generation %s %s\r\n", pfg_upscaler_name(), MODE[g_mode].name, engine_name(), FG_WORD[g_fg]);
-    report_put(&o, "Installed: NoExcuse %s, XeSS %s, DLSS %s\r\n", engine_file(1) ? "yes" : "no", upscaler_ready(1) && engine_file(2) ? "yes" : "no", upscaler_ready(2) ? engine_file(3) ? "yes" : "upscaling only" : "no");
+    report_put(&o, "Installed: NoExcuse %s, XeSS %s, DLSS %s, MFG-Unlocker %s\r\n", engine_file(1) ? "yes" : "no", upscaler_ready(1) && engine_file(2) ? "yes" : "no", upscaler_ready(2) ? engine_file(3) ? "yes" : "yes, no frame generation on this card" : "no", g_eng.unlock ? "yes" : "no");
     put_rates(&o);
     report_put(&o, "\r\n---- panel.ini\r\n%s\r\n", g_ini.text ? g_ini.text : "");
     put_log(&o, L"pfg_helper.log", NULL, 120);
+    WIN32_FIND_DATAW f;   // MFG-Unlocker's log, whose name has a number in it
+    wchar_t log[MAX_PATH + 16];
+    HANDLE found = FindFirstFileW(mod_file(L"MFG-Unlocker\\RTXMFG-*.log", log), &f);
+    if (found != INVALID_HANDLE_VALUE) {
+        for (int more = 1; more && wcsstr(f.cFileName, L".previous"); ) more = FindNextFileW(found, &f);
+        FindClose(found);
+        _snwprintf(log, MAX_PATH + 16, L"%ls\\MFG-Unlocker\\%ls", g_folder, f.cFileName);
+        put_log(&o, log, NULL, 100);
+    }
     put_log(&o, L"pace.log", "======== Pace ", 200);
     int ok = file_write(L"report.txt", o.t);
     free(o.t);

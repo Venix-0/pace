@@ -10,11 +10,11 @@ Arma 3 has neither FSR, XeSS nor frame generation of its own. Pace adds them wit
 <img src="docs/menu.png" alt="The Pace menu, opened with F11" width="520">
 
 > [!IMPORTANT]
-> **This is the nightly branch**, for trying new things early. It is the [release](https://github.com/Venix-0/pace/releases/latest) plus **NVIDIA DLSS**, for upscaling (RTX cards) and for frame generation (RTX 40 and later).
+> **This is the nightly branch**, for trying new things early. It is the [release](https://github.com/Venix-0/pace/releases/latest) plus **NVIDIA DLSS 4.5**, for upscaling and for frame generation up to 6x, on RTX 20 and later.
 >
-> DLSS is experimental: it has only been tested against a stand-in for NVIDIA's DLL, **never on an RTX card**. Reports are welcome.
+> DLSS is experimental: it has only been tested against a stand-in for NVIDIA's DLL, **never on an RTX card**, and MFG-Unlocker has never run inside Pace at all. [Reports](#test-another-graphics-card) are very welcome.
 >
-> Pick it in the F11 menu under *Upscaler* and *Engine*. If it cannot run, AMD's takes over, and `pfg_helper.log` says why. There is no download for this branch: [build it](#build-from-source), then run `installer\Install.bat` with the two built files next to it.
+> RTX cards start with it if it is installed. It can be changed in the F11 menu under *Upscaler* and *Engine*. If it cannot run or crashes, XeSS or AMD's takes over, and `pfg_helper.log` says why. See [DLSS](#dlss). There is no download for this branch: [build it](#build-from-source), then run `installer\Install.bat` with the two built files next to it.
 
 ## Contents
 
@@ -99,10 +99,11 @@ The installer downloads the other parts straight from their makers, and checks t
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
 | Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first; recommended for Intel cards) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
 | NVIDIA DLSS (276 MB, optional, it asks first, only with an RTX card) | [NVIDIA's Streamline](https://github.com/NVIDIA-RTX/Streamline) | a fixed checksum and NVIDIA's digital signature |
+| MFG-Unlocker, for DLSS frame generation on RTX 20 and 30 and 3x to 6x on RTX 40 (7 MB, optional, it asks first, only with DLSS) | [dashdogy's releases](https://github.com/dashdogy/MFG-Unlocker/releases) | a fixed checksum |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
 > [!WARNING]
-> NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running. Without it, Pace has 2x.
+> NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running, and so does MFG-Unlocker's. Without them, Pace has 2x.
 
 **Update:** run the new version's `Install.bat`. Your settings stay.
 
@@ -118,6 +119,7 @@ The installer downloads the other parts straight from their makers, and checks t
 | `Pace\amd_fidelityfx_*.dll` | AMD's FSR and frame generation |
 | `Pace\libxess.dll`, `Pace\libxess_fg.dll`, `Pace\libxell.dll` | Intel's XeSS, if it is installed |
 | `Pace\sl.*.dll`, `Pace\nvngx_dlss*.dll` | NVIDIA's DLSS, if it is installed |
+| `Pace\MFGUnlocker.dll`, `Pace\MFG-Unlocker\` | MFG-Unlocker with its settings and logs, if it is installed |
 | `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
 | `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
 | `Pace\report.txt` | the last [test report](#test-another-graphics-card) |
@@ -139,8 +141,8 @@ With no settings saved yet, Pace picks these by itself. Everything else starts a
 | | What it picks |
 |---|---|
 | Mode | *Quality*. *Balanced* or *Perf* if that is too many pixels for the card, for example an RX 6600 or RTX 3060 at 3440 × 1440. |
-| Upscaler | *FSR* on Radeon cards. *XeSS* on others, if it is installed. |
-| Engine | *XeSS* on Intel cards, if it is installed. *AMD* on others. |
+| Upscaler | *FSR* on Radeon cards, *DLSS* on RTX cards, *XeSS* on others, if they are installed. |
+| Engine | *DLSS* on RTX cards (RTX 20 and 30: with MFG-Unlocker), *XeSS* on Intel cards, if they are installed. *AMD* on others. |
 | Multiplier | *2x*. *Off* on screens below 100 Hz, because 2x leaves the game half the screen's rate: 30 real fps at 60 Hz. |
 
 Only the RX 9060 XT is measured. The other cards are placed around it by their speed class.
@@ -308,9 +310,24 @@ Frame generation works out a frame between two real ones from their pictures, de
 
 XeSS turns on Intel's own delay reduction, Xe Low Latency, by itself. It needs the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) 14.40 or later.
 
-DLSS (experimental, on this branch only) shows what the card allows. It turns on NVIDIA Reflex by itself and needs hardware-accelerated GPU scheduling in Windows. The overlay has no latency figure with it yet.
+[DLSS](#dlss) is on this branch only.
 
 In a test at 3440 × 1440 with 45 real fps on the RX 9060 XT, XeSS took 27 ms from input to picture and AMD's 26 ms.
+
+### DLSS
+
+Experimental, on this branch only. Pace uses NVIDIA's DLSS 310.9.16 (DLSS 4.5) through Streamline 2.14.
+
+| Graphics card | Upscaling | Frame generation | With MFG-Unlocker |
+|---|---|---|---|
+| RTX 50 | yes | up to 6x | not needed, not loaded |
+| RTX 40 | yes | 2x | up to 6x |
+| RTX 20 and RTX 30 | yes | no, AMD's 2x runs | up to 6x, on RTX 20 experimental |
+
+- **Upscaling** needs nothing extra. NVIDIA picks the model by mode: the newest ones, made for DLSS 4.5, in *Perf* and *Ultra*, and the one before in the others. The newest cost RTX 20 and 30 cards more time than later ones.
+- **Frame generation** turns on NVIDIA Reflex by itself and needs hardware-accelerated GPU scheduling in Windows. The overlay has no latency figure with it yet.
+- **[MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker)** by dashdogy is a separate, unofficial program under the MIT licence. It changes NVIDIA's files in the memory of `pace_helper.exe`, never in Arma and never on the disk. Pace turns its menu off; the multiplier is the one in the F11 menu. The installer takes the version that knows Pace's DLSS files.
+- **If the helper crashes with DLSS** when the game starts, or twice while you play, Pace goes on with XeSS or FSR and AMD's frame generation, and saves that. You can pick DLSS again in the menu.
 
 ### Pacing and latency
 
@@ -401,6 +418,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | Leaves and wires shimmer | Lower Sharpness, use a higher mode, or turn on FSAA in Arma. |
 | Moving things smear | Set Motion vectors to Full. |
 | XeSS is chosen, but FSR or AMD's frame generation runs | Install the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). `pfg_helper.log` says what is missing. |
+| DLSS is chosen, but AMD's frame generation runs | Turn on hardware-accelerated GPU scheduling in Windows and update the graphics driver. RTX 20 and 30 also need [MFG-Unlocker](#dlss). `pfg_helper.log` says what is missing. |
 | 3x to 6x feels slow | Go back to 2x. Higher multipliers cost real fps and add delay. |
 | The modes do not change the render size | See `pace.log`: a game update may have changed the function Pace looks for. Arma's own Sampling option still works. |
 | Something else | Open an [issue](https://github.com/Venix-0/pace/issues) with a [test report](#test-another-graphics-card). |
@@ -447,8 +465,9 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 - **Intel**: XeSS and Xe Low Latency.
 - **NVIDIA**: DLSS, Reflex and Streamline.
 - **versodv**: [NoExcuse-FG](https://github.com/versodv/NoExcuse-FG).
+- **dashdogy**: [MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker).
 
-Neither AMD, Intel, NVIDIA nor versodv is involved in Pace.
+Neither AMD, Intel, NVIDIA, versodv nor dashdogy is involved in Pace.
 
 Pace is under the [MIT licence](LICENSE). AMD's parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
