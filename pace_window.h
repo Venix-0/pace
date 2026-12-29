@@ -77,7 +77,7 @@ static HRESULT STDMETHODCALLTYPE on_get_full(IDXGISwapChain *sc, BOOL *on, IDXGI
 }
 
 // ---- Present
-static void pace_off(void) { pfg_stop(); g_running = 2; }   // until the game restarts
+static void pace_off(void) { pfg_stop(); g_running = 2; report_save("Pace turned off"); }   // until the game restarts
 static void frame_end(void) {   // whoever showed the frame: the next one starts
     static ULONGLONG told;
     g_frame++;
@@ -183,7 +183,8 @@ static int bridge_on(IUnknown *dev, HWND window, UINT w, UINT h, DXGI_FORMAT for
     if (SUCCEEDED(IUnknown_QueryInterface(dev, &iid_device, (void **)&d))) { take_context(d); ID3D11Device_Release(d); }
     g_out_w = g_render_w = w; g_out_h = g_render_h = h;
     wchar_t helper[MAX_PATH];
-    if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) return 0;
+    setup_first(window, w, h);
+    if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) { report_save("Pace could not start"); return 0; }
     wp_init();
     mo_init();
     if (g_wp_ok || g_mo_ok) pfg_set_passes(mo_pass);

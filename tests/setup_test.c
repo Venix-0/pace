@@ -1,0 +1,78 @@
+// Copyright (c) 2026 Venix.
+// The first start's settings for a card and a screen, when they are taken, and the test report: what is in it and that no names are.
+// setup_test.exe [folder with pace_helper.exe and AMD's DLLs]: also a first start with the real helper, and one that fails.
+#define pfg_refresh t_hz
+#define pfg_card_name t_card
+#define pfg_screen_rate t_rate
+#include "../pace_core.c"
+static double hz = 200; double t_hz(void) { return hz; } double t_rate(HWND w) { (void)w; return hz; }
+static const wchar_t *card = L"AMD Radeon RX 9060 XT"; const wchar_t *t_card(void) { return card; }
+static int bad;
+#define CHECK(ok, ...) do { if (!(ok)) { bad++; printf("FAILED line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
+static char said[1 << 16];
+static void say(const char *fmt, ...) { va_list a; va_start(a, fmt); size_t n = strlen(said); if (n < sizeof said - 2100) { vsnprintf(said + n, 2000, fmt, a); strcat(said, "\n"); } va_end(a); }
+static void file(const wchar_t *path, const char *text) { FILE *f = _wfopen(path, L"wb"); fputs(text, f); fclose(f); }
+static void start(const char *panel) { wchar_t p[MAX_PATH]; if (panel) file(mod_file(L"panel.ini", p), panel); else DeleteFileW(mod_file(L"panel.ini", p)); g_mode = g_fg = 3; menu_boot(); }
+int main(int argc, char **argv) {
+    g_log = say;
+    wchar_t p[MAX_PATH], q[MAX_PATH]; GetTempPathW(MAX_PATH - 60, g_dir); _snwprintf(g_dir + wcslen(g_dir), 50, L"pace_setup_%lu", GetCurrentProcessId());
+    CreateDirectoryW(g_dir, NULL); _snwprintf(p, MAX_PATH, L"%ls\\Pace", g_dir); CreateDirectoryW(p, NULL);
+    static const struct { const wchar_t *card; float gb; UINT w, h; int hz, mode, xess, fg; } T[] = {
+        {L"AMD Radeon RX 6600", 8, 1920, 1080, 144, M_QUALITY, 0, 1}, {L"AMD Radeon RX 6600 XT", 8, 2560, 1440, 165, M_QUALITY, 0, 1}, {L"AMD Radeon RX 6600", 8, 3440, 1440, 144, M_BALANCED, 0, 1},
+        {L"AMD Radeon RX 6600", 8, 3840, 2160, 120, M_PERF, 0, 1}, {L"AMD Radeon RX 6600", 8, 1920, 1080, 60, M_QUALITY, 0, 0}, {L"AMD Radeon RX 6600", 8, 1920, 1080, 75, M_QUALITY, 0, 0},
+        {L"AMD Radeon RX 7600", 8, 3440, 1440, 144, M_BALANCED, 0, 1}, {L"AMD Radeon RX 7700 XT", 12, 3440, 1440, 144, M_QUALITY, 0, 1}, {L"AMD Radeon RX 9060 XT", 16, 3440, 1440, 200, M_QUALITY, 0, 1},
+        {L"AMD Radeon RX 9060 XT", 16, 3840, 2160, 144, M_PERF, 0, 1}, {L"AMD Radeon RX 9070 XT", 16, 3840, 2160, 144, M_QUALITY, 0, 1}, {L"AMD Radeon RX 7900 XTX", 24, 3840, 2160, 144, M_QUALITY, 0, 1},
+        {L"NVIDIA GeForce RTX 3060", 12, 3440, 1440, 144, M_BALANCED, 1, 1}, {L"NVIDIA GeForce RTX 3060 Ti", 8, 3440, 1440, 144, M_QUALITY, 1, 1}, {L"NVIDIA GeForce RTX 4060", 8, 2560, 1440, 144, M_QUALITY, 1, 1},
+        {L"NVIDIA GeForce RTX 5060", 8, 3440, 1440, 144, M_QUALITY, 1, 1}, {L"NVIDIA GeForce RTX 4070 Laptop GPU", 8, 3840, 2160, 144, M_PERF, 1, 1}, {L"NVIDIA GeForce GTX 1660 Ti", 6, 3440, 1440, 144, M_BALANCED, 1, 1},
+        {L"Intel(R) Arc(TM) A750 Graphics", 8, 2560, 1440, 144, M_QUALITY, 1, 1}, {L"AMD Radeon(TM) Graphics", .5f, 1920, 1080, 60, M_BALANCED, 0, 0}, {L"", 0, 1920, 1080, 0, M_QUALITY, 0, 1}, {NULL, 0, 1920, 1080, 59, M_QUALITY, 0, 0}};
+    for (int there = 0; there < 2; there++) {   // without and with XeSS
+        if (there) file(mod_file(L"libxess.dll", p), "");
+        g_eng.known = 0;
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+            Setup s = setup_pick(T[i].card, T[i].gb, T[i].w, T[i].h, T[i].hz);
+            CHECK(s.mode == T[i].mode && s.upscaler == (there && T[i].xess) && s.fg == T[i].fg, "%ls at %ux%u, %d Hz: mode %d, upscaler %d, fg %d", T[i].card ? T[i].card : L"-", T[i].w, T[i].h, T[i].hz, s.mode, s.upscaler, s.fg);
+        }
+    }
+    // once, and only with nothing chosen before
+    start(NULL); CHECK(ini_num(&g_ini, "setup", 0) == 1, "a new installation is not set up"); menu_boot(); CHECK(ini_num(&g_ini, "setup", 0) == 1, "forgotten when the game ended before its window");
+    hz = 60; setup_first(NULL, 1920, 1080); CHECK(!ini_line(&g_ini, "setup") && g_fg == 0 && ini_num(&g_ini, "fg", -1) == 0 && strstr(said, "first start"), "not set up: fg %d", g_fg);
+    s_set(S_FG, 1); menu_boot(); setup_first(NULL, 1920, 1080); CHECK(g_fg == 1, "the player's choice is gone at the next start");
+    start("mode=4\r\nfg=1\r\n"); CHECK(!ini_line(&g_ini, "setup"), "an update is set up anew"); setup_first(NULL, 1920, 1080); CHECK(g_mode == M_PERF && g_fg == 1, "an update changed the settings");
+    // Reset
+    g_nitems = sizeof ITEMS / sizeof *ITEMS; g_running = g_size_ok = 1; g_out_w = g_render_w = 3440; g_out_h = g_render_h = 1440; card = L"AMD Radeon RX 6600"; hz = 144; s_set(S_FG, 0); s_set(S_RESET, 1);
+    CHECK(g_mode == M_BALANCED && !g_upscaler, "Reset on an RX 6600: mode %d", g_mode);
+
+    // the report. Names of this PC and folders are put into the logs first
+    char user[256] = "", pc[256] = "", *t = malloc(1 << 20); DWORD n = 256, m = 256; GetUserNameA(user, &n); GetComputerNameA(pc, &m); _strupr(user);
+    _snwprintf(q, MAX_PATH, L"%ls\\pace.log", g_dir);
+    sprintf(t, "[1] ======== Pace 1 - game started ========\r\n[1] an older start\r\n[2] ======== Pace 2 - game started ========\r\n[2] cannot copy C:\\Users\\Some One\\Arma (x86)\\x.dll (5)\r\n[2] \\\\SERVER7\\share\\y.dll\r\n"
+               "[2] by %s on %s\r\n[2] Pace: frame time 1\r\n[2] Pace: frame time 2\r\n[2] the end", user, pc); file(q, t); free(t);
+    _snwprintf(q, MAX_PATH, L"%ls\\pfg_helper.log", g_dir); t = calloc(1, 60000); for (int i = 0; i < 1000; i++) sprintf(t + strlen(t), "helper line %d\r\n", i); file(q, t); free(t);
+    for (int i = 0; i < 100; i++) report_rate(i < 40 ? 1 : 50, 100);
+    report_click(); t = file_read(L"report.txt"); CHECK(t && wcsstr(g_report_tip, L"Written"), "no report");
+    if (t) {
+        CHECK(!strstr(t, "Some One") && !strstr(t, "SERVER7") && !strstr(t, user) && !strstr(t, pc) && !strstr(t, ":\\"), "a name or a folder is in it:\n%s", t);
+        CHECK(strstr(t, "cannot copy x.dll (5)") && strstr(t, "[2] y.dll") && strstr(t, "[2] by *** on ***"), "the lines around them are gone");
+        CHECK(!strstr(t, "an older start") && strstr(t, "the end") && !strstr(t, "frame time 1") && strstr(t, "frame time 2"), "the wrong lines of pace.log");
+        CHECK(!strstr(t, "helper line 879\r") && strstr(t, "helper line 880\r") && strstr(t, "helper line 999\r"), "the wrong lines of the helper's");
+        CHECK(strstr(t, "real 50.0, shown 100.0") && strstr(t, "mode=3") && strstr(t, "Processor: ") && strstr(t, "Windows: 1"), "figures missing:\n%s", t);
+        free(t);
+    }
+    _snwprintf(q, MAX_PATH, L"%ls\\pace.log", g_dir); DeleteFileW(q); CHECK(report_save("a test"), "no report without a log");
+    if (argc > 1) {
+        ID3D11Device *dev; WNDCLASSW wc = {.lpfnWndProc = DefWindowProcW, .lpszClassName = L"setup_test"}; RegisterClassW(&wc);
+        HWND w = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -8000, 0, 1920, 1080, NULL, NULL, NULL, NULL); ShowWindow(w, SW_SHOWNOACTIVATE);
+        static const char *const DLL[] = {"pace_helper.exe", "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"};
+        for (int i = 0; i < 4; i++) { _snwprintf(q, MAX_PATH, L"%hs\\%hs", argv[1], DLL[i]); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, DLL[i]); CHECK(CopyFileW(q, p, FALSE), "%hs is missing", DLL[i]); }
+        if (FAILED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL))) return 9;
+        folder_find(); g_running = 0; hz = 60; start(NULL); *said = 0;
+        CHECK(bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && g_running == 1 && pfg_running() && g_fg == 0 && !ini_line(&g_ini, "setup"), "a first start: %s", said);
+        report_click(); t = file_read(L"report.txt"); printf("%s\n", t ? t : "-"); CHECK(t && strstr(t, "upscaling AMD FSR") && strstr(t, "ready after") && strstr(t, "Graphics card: ") && !strstr(t, "Graphics card: ?") && strstr(t, "Video memory"), "the report of a running one"); free(t);
+        pace_off(); t = file_read(L"report.txt"); CHECK(t && strstr(t, "Pace turned off"), "no report when it turned off"); free(t);
+        DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0;
+        CHECK(!bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM), "it started without AMD's DLL"); t = file_read(L"report.txt");
+        CHECK(t && strstr(t, "Pace could not start") && strstr(t, "amd_fidelityfx_loader_dx12.dll"), "no report of a failed start:\n%s", t ? t : "-"); free(t);
+    }
+    puts(bad ? "setup_test FAILED" : "setup_test passed");
+    return bad;
+}

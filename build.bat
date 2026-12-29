@@ -31,6 +31,8 @@ build\settings_test.exe || (echo settings_test FAILED & exit /b 1)
 rem the camera matrices for DLSS
 "%CXX%" -std=c++17 -O2 -Wall -Wextra -Wno-return-type -static -municode -isystem "%FFX%" -isystem "%SL%" -isystem "%XESS%" -o build/dlss_test.exe tests/dlss_test.cpp -ld3d12 -ldxgi -ldxguid -lversion -lshell32 || exit /b 1
 build\dlss_test.exe || (echo dlss_test FAILED & exit /b 1)
+"%CC%" -O2 -Wall -static -o build/setup_test.exe tests/setup_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
+build\setup_test.exe || (echo setup_test FAILED & exit /b 1)
 rem both ends of the link, with AMD's DLLs: put them and pace_helper.exe into build\run first
 if not exist build\run\amd_fidelityfx_loader_dx12.dll (echo link tests skipped: no AMD DLLs in build\run & exit /b 0)
 copy /y build\pace_helper.exe build\run\ >nul || exit /b 1

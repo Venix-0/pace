@@ -34,6 +34,7 @@ static const int64_t TICK_MS = 500, HANG_TICKS = 10, LOG_TICKS = 60;
 static Link *link_;
 static HANDLE log_file = INVALID_HANDLE_VALUE, game, stop_event, ev_scene, ev_final, ev_presented;
 static ID3D12Device *device;
+static IDXGIAdapter3 *card;                /* may be missing */
 static ID3D12Fence *f_scene, *f_final, *f_upscaled, *f_read;
 static ID3D12Resource *t_final, *t_scene, *t_depth, *t_motion, *t_reactive, *t_up[2], *t_hudless[2];
 static FfxApiResource r_scene, r_depth, r_motion, r_reactive, r_up[2], r_hudless[2];
@@ -771,6 +772,7 @@ static void open_device()
     must(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)), "D3D12CreateDevice");
     DXGI_ADAPTER_DESC1 d;
     must(adapter->GetDesc1(&d), "adapter GetDesc1");
+    if (FAILED(adapter->QueryInterface(IID_PPV_ARGS(&card)))) card = nullptr;
     adapter->Release();
     factory->Release();
     bool upscale = link_->want_upscaler == LINK_DLSS, generate = link_->want_generator == LINK_GEN_DLSS;
@@ -1011,12 +1013,14 @@ static void say_stats(uint64_t tsc_start, int64_t qpc_start)
     FILETIME a, b, k, u;
     GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u);
     uint64_t cpu = ((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime);
+    DXGI_QUERY_VIDEO_MEMORY_INFO memory = {};
+    if (card) card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memory);   /* this process' */
     double s = (double)(now - last_time) / qpc_freq, frames = std::max<double>((double)d[0], 1), scenes = std::max<double>((double)d[2], 1);
     say("%.0f s: %llu frames, %llu shown; upscaler GPU %.2f ms; CPU ms per frame: upscaling %.3f, presenting %.3f, all threads %.2f; "
-        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures", s, (unsigned long long)d[0], (unsigned long long)d[1],
+        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures; video memory %.0f MB", s, (unsigned long long)d[0], (unsigned long long)d[1],
         (double)d[3] / 1000 / std::max<double>((double)d[4], 1), (double)cycles[0] / cycles_per_ms / scenes, (double)cycles[1] / cycles_per_ms / frames,
         (double)(cpu - last_cpu) / 1e4 / frames, (double)d[5] / 1000 / frames, (double)d[6] / 1000 / std::max<double>((double)d[7], 1),
-        (unsigned long long)d[8], (unsigned long long)d[9]);
+        (unsigned long long)d[8], (unsigned long long)d[9], (double)memory.CurrentUsage / (1 << 20));
     last_cpu = cpu;
     last_time = now;
 }

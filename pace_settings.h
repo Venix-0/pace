@@ -3,7 +3,7 @@
 enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
-       S_PMAX, S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY,
+       S_PMAX, S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
        S_CULLM, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_DEVRESET, S_X, S_Y, S_COUNT };
 static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
 static float g_ui_x, g_ui_y, g_ui_size, g_sp_slow;
@@ -78,8 +78,9 @@ static void s_defaults(int dev) {
     g_many = 1;
     for (const MenuItem *t = ITEMS; t < ITEMS + g_nitems; t++) {
         if ((t->page != 0) != dev || !t->get || !t->set || t->id == S_DEV || t->id == S_SIZE) continue;
-        if (t->on && (!t->on(t->id, -1) || (t->type == MENU_CHOICE && !t->on(t->id, (int)t->def)))) continue;
-        if (fabsf(t->get(t->id) - t->def) > 1e-4f) t->set(t->id, t->def);
+        float def = setup_value(t->id, t->def);
+        if (t->on && (!t->on(t->id, -1) || (t->type == MENU_CHOICE && !t->on(t->id, (int)def)))) continue;
+        if (fabsf(t->get(t->id) - def) > 1e-4f) t->set(t->id, def);
     }
     g_many = 0;
 }
@@ -116,6 +117,7 @@ static void s_set(int id, float v) {
     case S_RESET: s_defaults(0); break;
     case S_DEVRESET: s_defaults(1); break;
     case S_APPLY: g_restart = pfg_can_restart(); break;
+    case S_REPORT: report_click(); break;
     case S_SHOT: g_shot_wanted = 1; g_shot_due = GetTickCount64() + 4000; break;
     }
     for (const MenuItem *t = ITEMS; t < ITEMS + g_nitems; t++) if (t->id == id && t->key) { g_log(t->get ? "F11 menu: %s %g" : "F11 menu: %s", t->key, t->get ? s_get(id) : 0); break; }
@@ -159,7 +161,7 @@ const MenuItem ITEMS[] = {
     SLIDER(0, "sharp", L"Sharpness", 0, 100, 1, 66, L"%.0f %%", L"Off", up_on, 0, L"Sharpens the finished picture. Too much makes leaves and wires shimmer.") S_SHARP},
     HEAD(0, L"FRAME GENERATION"),
     CHOICE(0, "fg", L"Multiplier", N_FG, 1, s_on, 0, L"Shown frames for each real one. 2x is the steadiest. More than 2x changes to NoExcuse by itself.") S_FG},
-    CHOICE(0, "engine", L"Engine", N_ENG, 1, s_on, 0, L"AMD 2x, NoExcuse up to 6x, XeSS 2x. Experimental: DLSS, RTX 40 and later.") S_ENGINE},
+    CHOICE(0, "engine", L"Engine", N_ENG, 0, s_on, 0, L"AMD 2x, NoExcuse up to 6x, XeSS 2x. Experimental: DLSS, RTX 40 and later.") S_ENGINE},
     SLIDER(0, "target", L"Shown fps limit", 0, 360, 5, 0, L"%.0f fps", L"Screen", ne_on, MENU_LAZY, L"The most frames shown, and what Auto aims for. NoExcuse only.") S_TARGET},
     TOGGLE(0, "guards", L"Artifact guards", 1, ne_on, 0, L"Fewer halos on generated frames, a little more GPU time. NoExcuse only.") S_GUARDS},
     TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Hands frames over at an even beat. Smoother, costs a little fps.") S_PACING},
@@ -173,7 +175,8 @@ const MenuItem ITEMS[] = {
     CHOICE(0, "counter", L"Performance overlay", N_FPS, 2, NULL, 0, L"Real and shown frames a second, in a corner.") S_FPSC},
     TOGGLE(0, "latency", L"Show latency", 0, s_on, 0, L"Adds ms from input to picture to the overlay. The screen's own delay is not counted.") S_LATSHOW},
     SLIDER(0, "size", L"Panel size", 60, 150, 5, 100, L"%.0f %%", NULL, NULL, MENU_LAZY, L"This window's size. Drag its title to move it.") S_SIZE},
-    ACTION(0, "reset", L"Reset", NULL, MENU_FOOT, L"Everyday settings back to their defaults.") S_RESET},
+    ACTION(0, "reset", L"Reset", NULL, MENU_FOOT, L"Everyday settings back to what suits this graphics card and screen.") S_RESET},
+    ACTION(0, "report", L"Test report", NULL, MENU_FOOT, g_report_tip) S_REPORT},
     TOGGLE(0, "dev", L"Dev", 0, NULL, MENU_FOOT, L"Experimental and test settings. They can look wrong or cost fps.") S_DEV},
 
     HEAD(1, L"RENDERING"),
@@ -236,7 +239,7 @@ static void panel_moved(float x, float y) { g_ui_x = x; g_ui_y = y; settings_kee
 // ---- At the start of the game, before the helper
 // settings.txt: the older versions' everyday settings. Its third line is frame generation, its fourth has a word for each other
 // one that was not at its usual value. Taken over once and left as it is, for a way back
-static void settings_import(void) {
+static int settings_import(void) {   // 0: there are none
     static int limit, sharp;
     static const struct { const char *word; int *to, value; } WORD[] = {
         {"dlaa", &g_mode, M_NATIVE}, {"quality", &g_mode, M_QUALITY}, {"balanced", &g_mode, M_BALANCED}, {"performance", &g_mode, M_PERF}, {"ultra_performance", &g_mode, M_ULTRA},
@@ -246,7 +249,7 @@ static void settings_import(void) {
     char *t = file_read(L"settings.txt"), *l = t;
     for (int i = 0; l && i < 2; i++) if ((l = strchr(l, '\n'))) l++;
     char *words = l ? strchr(l, '\n') : NULL;
-    if (!words) { free(t); return; }
+    if (!words) { free(t); return 0; }
     g_fg = min(max(atoi(l), 0), 6);
     if (!strstr(words, " fg6")) g_fg = (int[]){0, 1, 2, 3, 6, 4, 5}[g_fg];   // Auto was before 5x once
     g_mode = M_OFF; g_vsync = 1; g_corner = 0; limit = 0; sharp = 66;
@@ -260,12 +263,13 @@ static void settings_import(void) {
     if (!ini_line(&g_ini, "sharp")) g_sharp_pct = (float)sharp;
     free(t);
     g_log("Pace: the settings of the version before are taken over (settings.txt)");
+    return 1;
 }
 static void menu_boot(void) {
     g_ini.read = g_ne.read = g_eng.known = 0;
     for (int k = 0; k < NKEPT; k++) kept_set(k, ini_num(&g_ini, KEPT[k].key, KEPT[k].start));
     if (!g_ini.there) ini_put(&g_ini, "; Pace's settings, set in the F11 menu. Delete this file for the usual ones", NULL);
-    if (!ini_line(&g_ini, "mode")) settings_import();
+    if (!ini_line(&g_ini, "mode") && !settings_import()) ini_put(&g_ini, "setup", "1");   // nothing chosen yet: setup_first
     g_mo_small_px = g_mo_min_px;
     motion_apply();
     pfg_set_upscaler((unsigned)g_upscaler);

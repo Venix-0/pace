@@ -2,13 +2,16 @@
 //   pace_window.h    device, swapchain, Present          pace_store.h     the folder and the files in it
 //   pace_calls.h     Direct3D's calls                    pace_settings.h  the F11 menu's list, what is kept
 //   pace_camera.h    where the camera is                 pace_choices.h   what the choices do
+//   pace_setup.h     the first start's settings       pace_report.h    the test report
 //   pace_motion.h, pace_culling.h, pace_weapon.h, pace_lowres.h   what is done at the calls
 // Beside it: pace_render.c (Arma's render size), pace_panel.c (draws the menu), pace_bridge.c (hands the frames to pace_helper.exe).
 #define COBJMACROS
 #include <windows.h>
 #include <d3d11_1.h>
 #include <dxgi.h>
+#include <ctype.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,11 +44,16 @@ static DWORD g_present_thread;
 static HWND g_window;                        // the game's window
 static const GUID iid_resource = {0xdc8e63f3, 0xd12b, 0x4952, {0xb4, 0x7b, 0x5e, 0x45, 0x02, 0x6a, 0x86, 0x2d}};
 static const GUID iid_device = {0xdb6f6ddb, 0xac77, 0x4e88, {0x82, 0x53, 0x81, 0x9d, 0xf9, 0xbb, 0xf1, 0x40}};
+static const GUID iid_dxgi_device = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
+static const GUID iid_adapter3 = {0x645967a4, 0x1392, 0x4310, {0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd}};
 static int g_shot_wanted;                       // "Save FSR picture" was clicked
 static ULONGLONG g_shot_due;
 static void shot_frame(ID3D11Resource *bb);
 static void pace_off(void);
 static void calls_hook(void);
+static float setup_value(int id, float otherwise);
+static wchar_t g_report_tip[200] = L"Play a minute, then click: writes Pace\\report.txt for testers. No names, no folders.";
+static int report_save(const char *why); static void report_click(void);
 static int ne_in(void); static const char *engine_name(void);
 
 #include "pace_store.h"
@@ -53,6 +61,8 @@ static int ne_in(void); static const char *engine_name(void);
 #include "pace_calls.h"
 #include "pace_choices.h"
 #include "pace_settings.h"
+#include "pace_setup.h"
+#include "pace_report.h"
 #include "pace_shot.h"
 
 static void menu_show(ID3D11Resource *bb) {   // the menu goes onto the finished frame, before the helper gets it
@@ -62,7 +72,7 @@ static void menu_show(ID3D11Resource *bb) {   // the menu goes onto the finished
     frames++;
     if (now - since >= 500) {
         double s = (double)(now - since) / 1000;
-        if (since) { menu_set_fps(frames / s, (all - shown) / s); menu_set_latency(g_latshow ? pfg_input_latency_ms() : 0); }
+        if (since) { report_rate(frames / s, (all - shown) / s); menu_set_fps(frames / s, (all - shown) / s); menu_set_latency(g_latshow ? pfg_input_latency_ms() : 0); }
         since = now; frames = 0; shown = all;
     }
     menu_set_warning(g_fg == 5 ? L"Warning: 6x can significantly reduce native fps and add lots of latency." : NULL);
