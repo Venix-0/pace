@@ -1,6 +1,6 @@
 # Installs or removes Pace for Arma 3. Copyright (c) 2026 Venix. MIT licence.
 # AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page,
-# XeSS and DLSS (optional, experimental) from Intel's and NVIDIA's.
+# XeSS and DLSS (optional, DLSS experimental) from Intel's and NVIDIA's.
 param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask',
       [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask', [ValidateSet('ask', 'yes', 'no')][string]$DLSS = 'ask')
 $ErrorActionPreference = 'Stop'
@@ -97,10 +97,10 @@ try {
             } catch { Write-Host "  NoExcuse-FG was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
-        # experimental upscaling and frame generation: Pace works without them
+        # more upscaling and frame generation: Pace works without them
         $more = @()
         if ($XeSS -eq 'ask') {
-            Write-Host "`nIntel XeSS (experimental, about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card."
+            Write-Host "`nIntel XeSS (about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card. Pace works without it."
             Write-Host 'Its licence: https://github.com/intel/xess/blob/main/LICENSE.txt'
             $XeSS = if ((Read-Host 'Download it from Intel and accept its licence? (y/n)') -match '^y') { 'yes' } else { 'no' }
         }

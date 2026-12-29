@@ -1,5 +1,5 @@
 /* Intel's frame generation, XeSS-FG, with the Xe Low Latency it insists on. Any card with Shader Model 6.4: one generated frame,
-   more only on Intel's own. Experimental. Included by pace_helper.cpp. Copyright (c) 2026 Venix.
+   more only on Intel's own. Included by pace_helper.cpp. Copyright (c) 2026 Venix.
    Needs Intel's libxess_fg.dll and libxell.dll beside pace_helper.exe; they are loaded only when it is chosen.
 
    It brings a swapchain of its own that generates and paces inside Present. A frame's id, for both libraries, is its number + 1. */

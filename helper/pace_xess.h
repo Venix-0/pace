@@ -1,4 +1,4 @@
-/* Intel's part of the helper: XeSS super resolution, on any card with Shader Model 6.4. Experimental. Included by pace_helper.cpp.
+/* Intel's part of the helper: XeSS super resolution, on any card with Shader Model 6.4. Included by pace_helper.cpp.
    Copyright (c) 2026 Venix. Needs Intel's libxess.dll beside pace_helper.exe; it is loaded only when XeSS is chosen. */
 #include "xess/xess_d3d12.h"
 
