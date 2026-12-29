@@ -14,6 +14,8 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+`pace_reflex.h` uses function numbers and a structure from NVIDIA's [NVAPI headers](https://github.com/NVIDIA/nvapi), under the same MIT licence, Copyright (c) 2019-2026, NVIDIA CORPORATION & AFFILIATES. The permission and the disclaimer above apply to it too.
+
 `pace_helper.exe` is also built with the headers of NVIDIA's Streamline (MIT licence, (c) NVIDIA CORPORATION) and of Intel's XeSS SDK (Copyright (C) Intel Corporation). They are not in this repository.
 
 The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:

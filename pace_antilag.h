@@ -36,8 +36,7 @@ static int al2_ready(void) {
     return 1;
 }
 // once a frame, right before the game reads input: the driver holds the CPU back here
-static HRESULT al2_tick(void) {
-    int on = g_antilag && pfg_generator() != 1;   // XeSS's frame generation brings Xe Low Latency and wants no other
+static HRESULT al2_tick(int on) {
     if ((!on && !g_al2_state) || !al2_ready()) return S_OK;
     if (on != g_al2_state) {
         static const char ctl[] = "delag_next_osd_supported_in_dxxp = 1";

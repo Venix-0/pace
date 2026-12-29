@@ -1,6 +1,7 @@
 // What the F11 menu's choices do (included by pace_core.c; pace_settings.h has the list and keeps them). Copyright (c) 2026 Venix.
 #pragma once
 #include "pace_antilag.h"
+#include "pace_reflex.h"
 #include "pace_autoscale.h"
 
 static int g_vsync, g_cap, g_target, g_fg = 1;   // g_cap: most real frames a second, 0 what suits the screen; g_target: most shown ones, 0 the screen's; g_fg: generated frames per real one, 6 Auto
@@ -17,6 +18,8 @@ static DWORD g_main_thread, g_pump_thread;             // Arma's main thread; th
 static int g_keep;                               // Auto render scale: the real fps to keep, 0 off
 static double g_most_real;                       // the limit on real frames a second, 0 none
 static AutoScale g_auto;
+static AutoLook g_look;                         // its last look, every: 0 none yet
+static double g_look_goal;                      // ms per real frame it wants
 static float mode_share(void) { return g_mode >= M_QUALITY && g_scale_pct >= 33 ? g_scale_pct / 100 : MODE[g_mode].share; }
 static float share(void) { return fmaxf(mode_share() * AUTO_SHARE[g_auto.step], fminf(mode_share(), 1 / 3.0f)); }   // the upscalers make at most 3x
 static int auto_steps(void) { return mode_share() > 0.44f ? 3 : mode_share() > 0.38f ? 2 : 1; }
@@ -40,24 +43,24 @@ static void mode_apply(void) {
     }
     fsr_send();
 }
-static void auto_reset(void) { g_auto = (AutoScale){0}; }   // the mode's own size again; mode_apply asks for it
+static void auto_reset(void) { g_auto = (AutoScale){0}; g_look = (AutoLook){0}; }   // the mode's own size again; mode_apply asks for it
 static void auto_scale(void) {   // after each frame
     static double told;
     static LARGE_INTEGER per;
     LARGE_INTEGER t;
-    AutoLook l;
     double busy, after, wait, every;
     if (!g_keep || g_mode == M_OFF || !g_size_ok || g_ask || !pfg_frame_load(&busy, &after, &wait, &every)) return;
     if (!per.QuadPart) QueryPerformanceFrequency(&per);
     QueryPerformanceCounter(&t);
     double now = (double)t.QuadPart * 1000 / (double)per.QuadPart, goal = 1000 / (g_most_real > 0 ? fmin(g_keep, g_most_real) : g_keep);
+    g_look_goal = goal;
     if (g_auto.changed && told != g_auto.changed && now - g_auto.changed > 1000) {
         told = g_auto.changed;
         g_log("Pace: auto render scale: the longest frame at the change took %.0f ms", g_auto.longest);
     }
-    if (!auto_frame(&g_auto, now, busy, after, wait, every, goal, auto_steps(), &l)) return;
+    if (!auto_frame(&g_auto, now, busy, after, wait, every, goal, auto_steps(), &g_look)) return;
     g_log("Pace: auto render scale: %.1f real fps, %.0f wanted, Arma waits %.1f ms of each frame, the graphics card needs %.1f ms after it: now %.0f %% of the mode's size",
-          1000 / l.every, 1000 / goal, l.wait, l.after, 100 * share() / mode_share());
+          1000 / g_look.every, 1000 / goal, g_look.wait, g_look.after, 100 * share() / mode_share());
     mode_apply();
 }
 // On Arma's main thread, between frames: from inside Present Arma waits for its render thread, and that one for the end of Present
@@ -95,6 +98,24 @@ static void size_frame(void) {   // after each frame: the size seen in it is the
     g_log("Pace: Arma renders %ux%u, %.0f %% of the screen's width; FSR %s", w, h, is * 100, g_fsr_on ? MODE[g_mode].name : w > g_out_w ? "off, it cannot make a picture smaller" : "off");
 }
 
+// ---- Low latency: one switch, by whose card it is. Frame generation by XeSS and DLSS brings its own (in the helper) and wants no other
+static int card_is(const wchar_t *a, const wchar_t *b) { const wchar_t *gpu = pfg_card_name(); return gpu && (wcsstr(gpu, a) || wcsstr(gpu, b)); }
+static int amd(void) { return card_is(L"AMD", L"Radeon"); }
+static int nvidia(void) { return card_is(L"NVIDIA", L"GeForce"); }
+static int intel(void) { return card_is(L"Intel", L"Intel"); }
+static unsigned latency_own(void) { return pfg_generation_left_out() ? 0 : pfg_generator(); }   // 1 Xe Low Latency, 2 Reflex; 0 the engine has none
+static const char *latency_name(void) {
+    unsigned own = latency_own();
+    return own == 1 ? "Xe Low Latency" : own == 2 || nvidia() ? "NVIDIA Reflex" : intel() ? "Xe Low Latency" : "Anti-Lag 2";
+}
+static int latency_ready(void) { return !latency_own() && (amd() ? al2_ready() : nvidia() && reflex_ready()); }   // the switch does something
+static int latency_on(void) { return latency_own() || (g_antilag && latency_ready()); }
+static HRESULT latency_tick(void) {
+    int on = g_antilag && !latency_own();
+    reflex_tick(on && nvidia());
+    return al2_tick(on && !nvidia());
+}
+
 // ---- Arma's main thread fetches its window messages once or more between two frames: the place for what has to happen there
 static void main_tick(void) {
     static unsigned last = ~0u, frames; static double held; static int failed;
@@ -104,14 +125,14 @@ static void main_tick(void) {
     if (last != g_frame) {   // before the game reads its input for the next frame
         last = g_frame;
         QueryPerformanceCounter(&a);
-        HRESULT hr = al2_tick();
+        HRESULT hr = latency_tick();
         QueryPerformanceCounter(&b);
         pfg_input_mark();
         if (FAILED(hr) && !failed++) g_log("Pace: Anti-Lag 2 failed (0x%08lx)", (unsigned long)hr);
         if (g_antilag) { held += (double)(b.QuadPart - a.QuadPart); frames++; }
         if (frames == 600) {   // the only sign that it does something
             QueryPerformanceFrequency(&per);
-            g_log("Pace: Anti-Lag 2 held a frame back for %.2f ms on average", held * 1000 / (double)per.QuadPart / frames);
+            g_log("Pace: %s held a frame back for %.2f ms on average", latency_name(), held * 1000 / (double)per.QuadPart / frames);
             held = 0; frames = 0;
         }
     }
@@ -163,12 +184,15 @@ static void engine_look(void) {
 }
 static int ne_placed(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }   // NoExcuse's DLL has AMD's name
 static int ne_in(void) { return ne_placed() && !pfg_generator(); }                  // and is the one that runs
-static int nvidia(void) { const wchar_t *gpu = pfg_card_name(); return gpu && wcsstr(gpu, L"NVIDIA"); }   // whether it is an RTX the helper finds out
 // DLSS frame generation: RTX 40 and later by themselves, 20 and 30 with MFG-Unlocker. shortcut: the old Quadro RTX 4000 passes too, the helper refuses it
 static int dlss_fg(const wchar_t *gpu) {
     const wchar_t *rtx = gpu ? wcsstr(gpu, L"RTX ") : NULL;
     ne_placed();
     return g_eng.file[3] && rtx && (g_eng.unlock || _wtoi(rtx + 4) >= 4000);
+}
+static int dlss_most(void) {   // generated frames per real one DLSS can make on this card
+    const wchar_t *gpu = pfg_card_name();
+    return !dlss_fg(gpu) ? 0 : g_eng.unlock || _wtoi(wcsstr(gpu, L"RTX ") + 4) >= 5000 ? 5 : 1;
 }
 static int engine_file(int which) { ne_placed(); return which == 3 ? dlss_fg(pfg_card_name()) : g_eng.file[which]; }
 static int engine_chosen(void) { return g_gen ? g_gen + 1 : (int)ini_num(&g_ini, "engine", (float)ne_placed()); }
@@ -176,15 +200,16 @@ static const char *const ENGINE_NAME[4] = {"AMD's own DLL", "NoExcuse", "XeSS", 
 static const char *engine_name(void) { return ENGINE_NAME[engine_chosen() & 3]; }
 static int upscaler_ready(int which) {   // its files are there, and for DLSS an NVIDIA card
     ne_placed();
-    return which <= 0 || (which == 1 ? g_eng.xess : g_eng.dlss && nvidia());
+    return which <= 0 || (which == 1 ? g_eng.xess : g_eng.dlss && nvidia() && wcsstr(pfg_card_name(), L"RTX"));
 }
-static int ne_ready(void) {   // it can take over: its file is there and the card is one it knows (RX 6000 and later)
+static int ne_can(void) {   // its file is there and the card is one it knows (RX 6000 and later)
     static const wchar_t *const OLD[] = {L"RX 4", L"RX 5", L"Vega", L"R9 ", L"R7 "};
     const wchar_t *gpu = pfg_card_name();
-    if (!engine_file(1) || !pfg_generates() || !gpu || (!wcsstr(gpu, L"Radeon") && !wcsstr(gpu, L"AMD"))) return 0;
+    if (!engine_file(1) || !amd()) return 0;
     for (int i = 0; i < 5; i++) if (wcsstr(gpu, OLD[i])) return 0;
     return 1;
 }
+static int ne_ready(void) { return ne_can() && pfg_generates(); }   // it can take over
 // NoExcuse reads its file when it starts. Its own limit makes finished frames queue in Present (6x at 45 fps: 98 ms of delay, 28
 // without), so only Auto gets one, to aim at
 static void ne_config(void) {

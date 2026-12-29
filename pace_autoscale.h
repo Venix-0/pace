@@ -17,7 +17,7 @@ typedef struct {
     double was_every, was_after, other;  // ms per frame before the last smaller size; what a frame takes besides busy
     double longest;                      // frame since the change
 } AutoScale;
-typedef struct { double busy, after, wait, every; } AutoLook;   // averages, for the log
+typedef struct { double busy, after, wait, every; int waits; } AutoLook;   // averages, for the log and the menu; waits: for the graphics card
 
 static void auto_change(AutoScale *a, int step, double now) {
     a->step = step; a->votes = a->n = 0; a->busy = a->after = a->wait = a->every = a->longest = 0; a->changed = now;
@@ -35,8 +35,8 @@ static int auto_frame(AutoScale *a, double now, double busy, double after, doubl
     if (now - a->from < AUTO_LOOK || a->n < 15) return 0;
     busy = a->busy / a->n; after = fmax(0, a->after / a->n); wait = a->wait / a->n; every = a->every / a->n;
     a->n = 0;
-    *look = (AutoLook){busy, after, wait, every};
     int waits = wait > every * 0.12 && after > every * 0.25;
+    *look = (AutoLook){busy, after, wait, every, waits};
     if (now - a->changed < 1000 + AUTO_LOOK) return 0;   // the first look after a change has it in it
     if (a->proving) {
         a->proving = 0;
