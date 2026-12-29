@@ -97,7 +97,7 @@ The installer downloads the other parts straight from their makers, and checks t
 | What | From | Checked by |
 |---|---|---|
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
-| Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
+| Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first; recommended for Intel cards) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
 | NVIDIA DLSS (276 MB, optional, it asks first, only with an RTX card) | [NVIDIA's Streamline](https://github.com/NVIDIA-RTX/Streamline) | a fixed checksum and NVIDIA's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
@@ -140,6 +140,7 @@ With no settings saved yet, Pace picks these by itself. Everything else starts a
 |---|---|
 | Mode | *Quality*. *Balanced* or *Perf* if that is too many pixels for the card, for example an RX 6600 or RTX 3060 at 3440 × 1440. |
 | Upscaler | *FSR* on Radeon cards. *XeSS* on others, if it is installed. |
+| Engine | *XeSS* on Intel cards, if it is installed. *AMD* on others. |
 | Multiplier | *2x*. *Off* on screens below 100 Hz, because 2x leaves the game half the screen's rate: 30 real fps at 60 Hz. |
 
 Only the RX 9060 XT is measured. The other cards are placed around it by their speed class.
@@ -185,7 +186,7 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 | Show latency | Off | Adds the time from input to picture to the overlay, without the screen's own delay. |
 | Panel size | 100 % | Size of the menu. Drag its title to move it. |
 
-**Reset** puts these settings back to their defaults, with mode, upscaler and multiplier as at the [first start](#first-start). **Test report** is explained [below](#test-another-graphics-card). **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
+**Reset** puts these settings back to their defaults, with mode, upscaler, multiplier and engine as at the [first start](#first-start). **Test report** is explained [below](#test-another-graphics-card). **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
 
 ### Test another graphics card
 
@@ -332,7 +333,7 @@ AMD's DLL picks the newest version the graphics card can run. There is nothing t
 |---|---|---|
 | RX 9000 series | FSR 4.1 | 4.0 |
 | RX 6000 and RX 7000 series | FSR 4.1, its INT8 model | 3.1 |
-| Others | FSR 3.1. [XeSS](#upscaling) is the better choice there | 3.1 |
+| Others | FSR 3.1. [XeSS](#upscaling) is the better choice there | 3.1. On Intel cards Pace uses XeSS for both |
 
 `pfg_helper.log` says which versions run.
 

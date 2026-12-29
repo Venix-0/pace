@@ -26,11 +26,11 @@ int main(int argc, char **argv) {
         {L"NVIDIA GeForce RTX 5060", 8, 3440, 1440, 144, M_QUALITY, 1, 1}, {L"NVIDIA GeForce RTX 4070 Laptop GPU", 8, 3840, 2160, 144, M_PERF, 1, 1}, {L"NVIDIA GeForce GTX 1660 Ti", 6, 3440, 1440, 144, M_BALANCED, 1, 1},
         {L"Intel(R) Arc(TM) A750 Graphics", 8, 2560, 1440, 144, M_QUALITY, 1, 1}, {L"AMD Radeon(TM) Graphics", .5f, 1920, 1080, 60, M_BALANCED, 0, 0}, {L"", 0, 1920, 1080, 0, M_QUALITY, 0, 1}, {NULL, 0, 1920, 1080, 59, M_QUALITY, 0, 0}};
     for (int there = 0; there < 2; there++) {   // without and with XeSS
-        if (there) file(mod_file(L"libxess.dll", p), "");
+        if (there) { file(mod_file(L"libxess.dll", p), ""); file(mod_file(L"libxess_fg.dll", p), ""); file(mod_file(L"libxell.dll", p), ""); }
         g_eng.known = 0;
         for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
             Setup s = setup_pick(T[i].card, T[i].gb, T[i].w, T[i].h, T[i].hz);
-            CHECK(s.mode == T[i].mode && s.upscaler == (there && T[i].xess) && s.fg == T[i].fg, "%ls at %ux%u, %d Hz: mode %d, upscaler %d, fg %d", T[i].card ? T[i].card : L"-", T[i].w, T[i].h, T[i].hz, s.mode, s.upscaler, s.fg);
+            CHECK(s.mode == T[i].mode && s.upscaler == (there && T[i].xess) && s.fg == T[i].fg && s.gen == (there && T[i].card && wcsstr(T[i].card, L"Intel")), "%ls at %ux%u, %d Hz: mode %d, upscaler %d, fg %d, generator %d", T[i].card ? T[i].card : L"-", T[i].w, T[i].h, T[i].hz, s.mode, s.upscaler, s.fg, s.gen);
         }
     }
     // once, and only with nothing chosen before
@@ -41,6 +41,11 @@ int main(int argc, char **argv) {
     // Reset
     g_nitems = sizeof ITEMS / sizeof *ITEMS; g_running = g_size_ok = 1; g_out_w = g_render_w = 3440; g_out_h = g_render_h = 1440; card = L"AMD Radeon RX 6600"; hz = 144; s_set(S_FG, 0); s_set(S_RESET, 1);
     CHECK(g_mode == M_BALANCED && !g_upscaler, "Reset on an RX 6600: mode %d", g_mode);
+
+    card = L"Intel(R) Arc(TM) B580 Graphics"; g_eng.known = 0; s_set(S_RESET, 1); CHECK(g_upscaler == 1 && g_gen == 1 && s_get(S_ENGINE) == 2, "Reset on an Intel card: upscaler %d, generator %d", g_upscaler, g_gen);
+    menu_boot(); CHECK(g_upscaler == 1 && g_gen == 1, "Intel's XeSS is forgotten at the next start");
+    s_set(S_UPSCALER, 0); s_set(S_ENGINE, 0); menu_boot(); setup_first(NULL, 1920, 1080); CHECK(!g_upscaler && !g_gen, "the player's choice on an Intel card is gone");
+    card = L"AMD Radeon RX 6600"; file(mod_file(ENGINE[0], p), ""); g_eng.known = 0; g_gen = 1; s_set(S_RESET, 1); CHECK(!g_upscaler && !g_gen && s_get(S_ENGINE) == 0, "Reset on a Radeon after XeSS");
 
     // the report. Names of this PC and folders are put into the logs first
     char user[256] = "", pc[256] = "", *t = malloc(1 << 20); DWORD n = 256, m = 256; GetUserNameA(user, &n); GetComputerNameA(pc, &m); _strupr(user);

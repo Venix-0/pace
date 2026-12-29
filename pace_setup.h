@@ -19,20 +19,21 @@ static float card_pixels(const wchar_t *name, float gb) {
     }
     return k == 2 ? LARGE_ : k ? MIDDLE : SMALL;
 }
-typedef struct { int mode, upscaler, fg; } Setup;
+typedef struct { int mode, upscaler, fg, gen; } Setup;
 static Setup setup_pick(const wchar_t *card, float gb, UINT w, UINT h, double hz) {
-    Setup s = {M_QUALITY, 0, 1};
+    Setup s = {M_QUALITY, 0, 1, 0};
     float most = card_pixels(card, gb) * 1e6f;
     while (s.mode < M_PERF && (float)w * (float)h * MODE[s.mode].share * MODE[s.mode].share > most) s.mode++;
     // AMD's newest FSR is made for Radeon cards; others get XeSS, if it is installed
     if (card && *card && !wcsstr(card, L"Radeon") && !wcsstr(card, L"AMD") && upscaler_ready(1)) s.upscaler = 1;
+    if (card && wcsstr(card, L"Intel") && engine_file(2)) s.gen = 1;   // Intel's own: frame generation too
     // 2x leaves Arma half the screen's rate: on a 60 Hz screen 30 real frames. Better none there
     if (hz > 0 && hz < 99) s.fg = 0;
     return s;
 }
 static float setup_value(int id, float otherwise) {   // what Reset sets
     Setup s = setup_pick(pfg_card_name(), g_card_gb, g_out_w, g_out_h, pfg_refresh());
-    return id == S_MODE ? (float)s.mode : id == S_UPSCALER ? (float)s.upscaler : id == S_FG ? (float)s.fg : otherwise;
+    return id == S_MODE ? (float)s.mode : id == S_UPSCALER ? (float)s.upscaler : id == S_FG ? (float)s.fg : id == S_ENGINE && s.gen ? 2 : otherwise;
 }
 static IDXGIAdapter *card_adapter(void) {   // to be released
     IDXGIDevice *xd = NULL; IDXGIAdapter *ad = NULL;
@@ -47,9 +48,10 @@ static void setup_first(HWND window, UINT w, UINT h) {   // before the helper st
     if (!ini_num(&g_ini, "setup", 0)) return;
     double hz = pfg_screen_rate(window);
     Setup s = setup_pick(d.Description, g_card_gb, w, h, hz);
-    g_mode = s.mode; g_upscaler = s.upscaler; g_fg = s.fg;
+    g_mode = s.mode; g_upscaler = s.upscaler; g_fg = s.fg; g_gen = s.gen;
     pfg_set_upscaler((unsigned)g_upscaler);
-    g_log("Pace: first start, set up for %ls (%.0f GB), %ux%u, %.0f Hz: %s, %s, frame generation %s", d.Description, g_card_gb, w, h, hz, MODE[g_mode].name, g_upscaler ? "XeSS" : "FSR", FG_WORD[g_fg]);
+    pfg_set_generator((unsigned)g_gen);
+    g_log("Pace: first start, set up for %ls (%.0f GB), %ux%u, %.0f Hz: %s, %s, frame generation %s by %s", d.Description, g_card_gb, w, h, hz, MODE[g_mode].name, g_upscaler ? "XeSS" : "FSR", FG_WORD[g_fg], engine_name());
     ini_put(&g_ini, "setup", NULL);
     settings_keep();
 }
