@@ -1,6 +1,6 @@
 // ---- The F11 menu's settings (included by pace_core.c). KEPT: what is a number here and a line in panel.ini. ITEMS: what the menu
 // shows, the everyday ones first (page 0), then the Dev tabs. Copyright (c) 2026 Venix.
-enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
+enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_KEEP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
        S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
@@ -9,7 +9,7 @@ static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
 static float g_ui_x, g_ui_y, g_ui_size;
 static const struct { int id; const char *key; int *i; float *f; float start, lo, hi; } KEPT[] = {   // start: with no line in the file
     {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_UPSCALER, "upscaler", &g_upscaler, NULL, 0, 0, 2}, {S_NONE, "generator", &g_gen, NULL, 0, 0, 2}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
-    {S_TARGET, "target", &g_target, NULL, 0, 0, 1000}, {S_CAP, "cap", &g_cap, NULL, 0, 0, 1000}, {S_PACING, "pacing", &g_pacing, NULL, 1, 0, 1},
+    {S_TARGET, "target", &g_target, NULL, 0, 0, 1000}, {S_CAP, "cap", &g_cap, NULL, 0, 0, 1000}, {S_PACING, "pacing", &g_pacing, NULL, 1, 0, 1}, {S_KEEP, "autoscale", &g_keep, NULL, 0, 0, 120},
     {S_VSYNC, "vsync", &g_vsync, NULL, 0, 0, 1}, {S_MOTION, "motion", &g_motion, NULL, 0, 0, 2}, {S_NONE, "cull", &g_cull, NULL, CU_OFF, CU_OFF, CU_SHOW},
     {S_ANTILAG, "antilag", &g_antilag, NULL, 0, 0, 1}, {S_FPSC, "counter", &g_corner, NULL, 2, 0, 4}, {S_LATSHOW, "latency", &g_latshow, NULL, 0, 0, 1},
     {S_SCALE, "scale", NULL, &g_scale_pct, 32, 32, 99}, {S_MIP, "mip", NULL, &g_mip_extra, 0, -2, 2}, {S_CAMJIT, "camjit", &g_camjit, NULL, 1, 0, 1},
@@ -45,6 +45,7 @@ static int s_on(int id, int k) {   // k: a choice of it, -1 the whole row
     case S_MODE: return k <= M_NATIVE || g_size_ok;
     case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() || pfg_generation_left_out() : !k || (pfg_generation_left_out() && (k == 1 || g_gen)) || (unsigned)k <= pfg_most_generated() || ne_ready();
     case S_SCALE: return g_mode >= M_QUALITY && g_size_ok;
+    case S_KEEP: return g_mode != M_OFF && g_size_ok && g_short && auto_steps() > 1;
     case S_MOTION: return g_mo_ok;
     case S_ANTILAG: return al2_ready() && pfg_generator() != 1;
     case S_LATSHOW: return g_corner != 0;
@@ -87,11 +88,11 @@ static void motion_apply(void) { g_camera_only = g_motion == 2; g_mo_off = g_mot
 static void s_set(int id, float v) {
     int i = ini_of(id), k = kept_of(id), n = (int)lroundf(v), was = (int)s_get(id);
     if (id == S_CAP && n < 15) v = 0;
-    if (id == S_TARGET && n < 30) v = 0;
+    if ((id == S_TARGET || id == S_KEEP) && n < 30) v = 0;
     if (i >= 0) { if (id == S_QCUT && n == 1) ini_put(&g_ne, INI[i].key, "Auto"); else ini_put_num(&g_ne, INI[i].key, n); }
     if (k >= 0) kept_set(k, v);
     switch (id) {
-    case S_MODE: case S_SCALE: mode_apply(); break;
+    case S_MODE: case S_SCALE: case S_KEEP: auto_reset(); mode_apply(); break;
     case S_UPSCALER: pfg_set_upscaler((unsigned)g_upscaler); if (g_upscaler != was) g_restart = pfg_can_restart(); break;
     case S_SHARP: pfg_set_sharpness(g_sharp_pct / 100); break;
     case S_FG: fg_apply(was); break;
@@ -111,7 +112,7 @@ static void s_set(int id, float v) {
     case S_DEV: g_ui_dev = n != 0; menu_set_dev(n); break;
     case S_FILL: pfg_set_scope_outline(g_fill); break;
     case S_MINPX: g_mo_small_px = g_mo_min_px; break;
-    case S_LAT: pfg_set_short_queue(g_short); break;
+    case S_LAT: pfg_set_short_queue(g_short); auto_reset(); mode_apply(); break;
     case S_RESET: s_defaults(0); break;
     case S_DEVRESET: s_defaults(1); break;
     case S_APPLY: g_restart = pfg_can_restart(); break;
@@ -165,6 +166,7 @@ const MenuItem ITEMS[] = {
     TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Shows the frames at an even beat when Arma's are uneven. Costs no fps.") S_PACING},
     HEAD(0, L"PERFORMANCE"),
     SLIDER(0, "cap", L"Real fps limit", 0, 200, 1, 0, L"%.0f fps", L"None", NULL, MENU_LAZY, L"The most frames Arma itself renders. A steady limit looks smoother.") S_CAP},
+    SLIDER(0, "autoscale", L"Auto render scale", 0, 120, 5, 0, L"%.0f fps", L"Off", s_on, MENU_LAZY, L"Renders smaller while the graphics card keeps Arma under this many real fps. A short stop at each change.") S_KEEP},
     CHOICE(0, "motion", L"Motion vectors", N_MV, 0, s_on, 0, L"Full: all that moves. Weapon: only your gun. Camera: fastest, but things smear.") S_MOTION},
     TOGGLE(0, "cull", L"Culling", 0, NULL, 0, L"The graphics card skips buildings that are fully hidden. Rarely worth it.") S_CULL},
     TOGGLE(0, "antilag", L"Anti-Lag 2", 0, s_on, 0, L"AMD's input delay reduction. Helps most when the graphics card is the limit.") S_ANTILAG},

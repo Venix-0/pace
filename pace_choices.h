@@ -1,6 +1,7 @@
 // What the F11 menu's choices do (included by pace_core.c; pace_settings.h has the list and keeps them). Copyright (c) 2026 Venix.
 #pragma once
 #include "pace_antilag.h"
+#include "pace_autoscale.h"
 
 static int g_vsync, g_cap, g_target, g_fg = 1;   // g_cap: most real frames a second, 0 what suits the screen; g_target: most shown ones, 0 the screen's; g_fg: generated frames per real one, 6 Auto
 static float g_sharp_pct = 66, g_scale_pct;      // g_scale_pct: under 33 the mode's own size
@@ -13,7 +14,12 @@ static int g_mode = M_QUALITY, g_size_ok;       // g_size_ok: Arma's own functio
 static volatile LONG64 g_ask;                    // a size to ask Arma for, width << 32 | height; 0 none
 static DWORD g_main_thread, g_pump_thread;             // Arma's main thread; the last one seen fetching window messages
 
-static float share(void) { return g_mode >= M_QUALITY && g_scale_pct >= 33 ? g_scale_pct / 100 : MODE[g_mode].share; }
+static int g_keep;                               // Auto render scale: the real fps to keep, 0 off
+static double g_most_real;                       // the limit on real frames a second, 0 none
+static AutoScale g_auto;
+static float mode_share(void) { return g_mode >= M_QUALITY && g_scale_pct >= 33 ? g_scale_pct / 100 : MODE[g_mode].share; }
+static float share(void) { return fmaxf(mode_share() * AUTO_SHARE[g_auto.step], fminf(mode_share(), 1 / 3.0f)); }   // the upscalers make at most 3x
+static int auto_steps(void) { return mode_share() > 0.44f ? 3 : mode_share() > 0.38f ? 2 : 1; }
 static int size_want(UINT *w, UINT *h) {   // also asked when Arma applies video settings of its own
     if (!g_size_ok || g_running != 1) return 0;
     *w = (UINT)lroundf((float)g_out_w * share());
@@ -33,6 +39,26 @@ static void mode_apply(void) {
         InterlockedExchange64(&g_ask, there ? 0 : (LONG64)w << 32 | h);
     }
     fsr_send();
+}
+static void auto_reset(void) { g_auto = (AutoScale){0}; }   // the mode's own size again; mode_apply asks for it
+static void auto_scale(void) {   // after each frame
+    static double told;
+    static LARGE_INTEGER per;
+    LARGE_INTEGER t;
+    AutoLook l;
+    double busy, after, wait, every;
+    if (!g_keep || g_mode == M_OFF || !g_size_ok || g_ask || !pfg_frame_load(&busy, &after, &wait, &every)) return;
+    if (!per.QuadPart) QueryPerformanceFrequency(&per);
+    QueryPerformanceCounter(&t);
+    double now = (double)t.QuadPart * 1000 / (double)per.QuadPart, goal = 1000 / (g_most_real > 0 ? fmin(g_keep, g_most_real) : g_keep);
+    if (g_auto.changed && told != g_auto.changed && now - g_auto.changed > 1000) {
+        told = g_auto.changed;
+        g_log("Pace: auto render scale: the longest frame at the change took %.0f ms", g_auto.longest);
+    }
+    if (!auto_frame(&g_auto, now, busy, after, wait, every, goal, auto_steps(), &l)) return;
+    g_log("Pace: auto render scale: %.1f real fps, %.0f wanted, Arma waits %.1f ms of each frame, the graphics card needs %.1f ms after it: now %.0f %% of the mode's size",
+          1000 / l.every, 1000 / goal, l.wait, l.after, 100 * share() / mode_share());
+    mode_apply();
 }
 // On Arma's main thread, between frames: from inside Present Arma waits for its render thread, and that one for the end of Present
 static void size_ask(void) {
@@ -60,7 +86,9 @@ static void size_frame(void) {   // after each frame: the size seen in it is the
     g_render_w = w; g_render_h = h;
     float is = (float)w / (float)g_out_w;
     // Arma starts with its own Sampling: the menu's choice goes before it. Later the menu shows the mode that fits
+    UINT ow, oh;
     if (g_size_ok && !met++) mode_apply();
+    else if (g_auto.step && size_want(&ow, &oh) && abs((int)ow - (int)w) < 8) ;   // Auto render scale's own: the mode stays
     else if (w == g_out_w) g_mode = g_fsr_wanted ? M_NATIVE : M_OFF;
     else for (int i = M_QUALITY; g_scale_pct < 33 && i <= M_ULTRA; i++) if (fabsf(is - MODE[i].share) < 0.006f) g_mode = i;
     fsr_send();
@@ -108,6 +136,7 @@ static void limit_send(void) {
     int per = g_fg + 1, ne = ne_in();
     if (!g_cap && g_fg && !ne) cap = floor(hz / per);
     if (ne && g_fg && g_fg < 6 && g_target && (!cap || g_target / per < cap)) cap = g_target / per;
+    g_most_real = cap;
     pfg_set_steady(g_pacing && g_fg);
     // NoExcuse does not listen to the helper's limit and makes frames queue with its own: it is kept in the game then
     pfg_set_base_cap(ne && cap ? 1000 / (float)cap : 0);
@@ -222,7 +251,7 @@ static void choices_send(void) {
     mode_apply();
 }
 static void room_send(UINT w, UINT h) {   // for what the mode wants, and what Arma renders now. Without a way to ask Arma its own Sampling decides
-    if (g_size_ok) { w = max(w, (UINT)lroundf((float)g_out_w * share())); h = max(h, (UINT)lroundf((float)g_out_h * share())); }
+    if (g_size_ok) { w = max(w, (UINT)lroundf((float)g_out_w * mode_share())); h = max(h, (UINT)lroundf((float)g_out_h * mode_share())); }
     else { w = g_out_w; h = g_out_h; }
     pfg_expect_size(min(w + 8, g_out_w), min(h + 8, g_out_h));   // Arma rounds
 }

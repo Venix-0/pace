@@ -3,12 +3,14 @@
 #define pfg_refresh t_hz
 #define pfg_set_shown_limit t_limit
 #define pfg_set_base_cap t_base
+#define pfg_expect_size t_room
 #include "../pace_core.c"
 #include <stdarg.h>
 static double hz = 199.98; double t_hz(void) { return hz; }
 static uint32_t limit; void t_limit(uint32_t us) { limit = us; }
 static float base; void t_base(float ms) { base = ms; }
-static int bad;
+static int bad, most_changes; static UINT room_w;
+void t_room(UINT w, UINT h) { (void)h; room_w = w; }
 #define CHECK(ok, ...) do { if (!(ok)) { bad++; printf("FAILED line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
 static void say(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); puts(""); }
 static void file(const wchar_t *name, const char *text) { wchar_t p[MAX_PATH]; if (!text) { DeleteFileW(mod_file(name, p)); return; } FILE *f = _wfopen(mod_file(name, p), L"wb"); fputs(text, f); fclose(f); }
@@ -23,6 +25,33 @@ static void boot(const char *settings, const char *panel) {   // the start of th
     menu_boot();
 }
 static int line(const wchar_t *name, const char *want) { char *t = file_read(name); int n = 0; for (char *p = t; p && (p = strstr(p, want)); p++) n += (p == t || p[-1] == '\n') && strchr("\r\n", p[strlen(want)]); free(t); return n; }
+// A game: cpu ms of its own, gpu ms at the mode's size of which most goes with the pixels; the two overlap by half. Minutes in a moment
+typedef struct { double cpu, gpu; } Load;
+static int auto_play(AutoScale *a, double *now, double minutes, Load l, Load m, double swing, double goal, double cap, double *fps) {
+    int changes = 0; double end = *now + minutes * 60000, from = *now, sum = 0; unsigned n = 0; AutoLook look;
+    while (*now < end) {
+        double k = swing ? 0.5 + 0.5 * sin((*now - from) / swing * 6.283) : 0, cpu = l.cpu + (m.cpu - l.cpu) * k, gpu = l.gpu + (m.gpu - l.gpu) * k;
+        double p = AUTO_SHARE[a->step] * AUTO_SHARE[a->step], jump = 1 + 0.25 * ((n * 7919 % 101) / 100.0 - 0.5), after = fmax(0.3, gpu * (0.25 + 0.75 * p) * jump - cpu / 2), busy = cpu * jump + after, every = fmax(busy + 0.5, cap);
+        *now += every; n++; sum += every;
+        if (auto_frame(a, *now, busy, after, every - cpu * jump, every, goal, 3, &look)) { changes++; *now += 60; }
+    }
+    if (fps) *fps = 1000 * n / sum;
+    return changes;
+}
+static void auto_test(void) {
+    AutoScale a = {0}; double now = 1000, fps; int c;
+    c = auto_play(&a, &now, 5, (Load){8, 22}, (Load){0}, 0, 16.7, 0, &fps); CHECK(a.step >= 1 && c <= 2, "graphics card too slow: step %d after %d changes, %.0f fps", a.step, c, fps);
+    c = auto_play(&a, &now, 5, (Load){6, 8}, (Load){0}, 0, 16.7, 0, &fps); CHECK(!a.step && c <= 2, "a lighter place: step %d after %d changes", a.step, c);
+    a = (AutoScale){0}; c = auto_play(&a, &now, 5, (Load){28, 10}, (Load){0}, 0, 16.7, 0, &fps); CHECK(!a.step && !c, "a city, Arma's own work too slow: step %d, %d changes", a.step, c);
+    a = (AutoScale){0}; c = auto_play(&a, &now, 5, (Load){5, 9}, (Load){0}, 0, 16.7, 20, &fps); CHECK(!a.step && !c, "held by a limit: step %d, %d changes", a.step, c);
+    for (int i = 0; i < 12; i++) {   // the sizes on both sides of the goal, whatever it is: never back and forth all the time
+        a = (AutoScale){0}; c = auto_play(&a, &now, 20, (Load){6, 15 + i}, (Load){0}, 0, 16.7, 0, &fps); CHECK(c <= 8, "%d ms: %d changes in 20 minutes", 15 + i, c);
+        a = (AutoScale){0}; c = auto_play(&a, &now, 20, (Load){7, 10}, (Load){9, 16 + i}, 45000, 16.7, 0, &fps); CHECK(c <= 40, "swinging to %d ms: %d changes in 20 minutes", 16 + i, c); if (c > most_changes) most_changes = c;
+    }
+    // smaller does not help (the wait is something else): back, and not again for a minute
+    a = (AutoScale){0}; AutoLook l; c = 0; for (double end = now + 300000; now < end; now += 25) c += auto_frame(&a, now, 24, 8, 8, 25, 16.7, 3, &l);
+    CHECK(c <= 10, "no use: %d changes in 5 minutes", c); printf("auto render scale: at most %d changes in 20 minutes of swinging load, %d in 5 minutes when it is of no use\n", most_changes, c);
+}
 int main(void) {
     g_log = say;
     static const struct { const wchar_t *dir, *exe, *want_dir, *want_exe; } F[] = {{L"Pace", L"pace_helper.exe", L"Pace", L"pace_helper.exe"}, {L"FrameBridge", L"helper64.exe", L"FrameBridge", L"helper64.exe"}, {L"Pace", L"helper64.exe", L"Pace", L"helper64.exe"}, {NULL, NULL, L"Pace", L"pace_helper.exe"}};
@@ -72,6 +101,15 @@ int main(void) {
     g_seen_w = 2292; g_seen_h = 960; size_frame(); s_set(S_MODE, M_QUALITY); CHECK(!g_ask && g_mode == M_QUALITY, "asked again for a size that Arma rounded");
     s_set(S_MODE, M_PERF); CHECK(g_ask == ((LONG64)1720 << 32 | 720), "Performance's size"); for (int i = 0; i < 600; i++) size_frame(); CHECK(!g_ask, "asked for ever");
     g_seen_w = 2293; g_seen_h = 960; size_frame(); CHECK(g_mode == M_QUALITY, "the mode that fits: %d", g_mode);
+
+    // Auto render scale. The mode stays what it is while Arma renders smaller, and a new helper gets room for the mode's own size
+    g_ask = 0; g_short = 1; s_set(S_KEEP, 20); CHECK(g_keep == 0, "20 fps is off"); s_set(S_KEEP, 60); CHECK(g_keep == 60 && !g_ask && line(L"panel.ini", "autoscale=60") == 1, "60 fps: %d", g_keep);
+    g_auto.step = 2; mode_apply(); CHECK(g_ask == ((LONG64)1720 << 32 | 720), "the smallest size: %llx", (unsigned long long)g_ask);
+    g_ask = 0; g_seen_w = 1720; g_seen_h = 720; size_frame(); CHECK(g_mode == M_QUALITY && g_render_w == 1720 && g_auto.step == 2, "the mode became %d", g_mode);
+    room_send(g_render_w, g_render_h); CHECK(room_w >= 2293, "room for %u only", room_w);
+    s_set(S_KEEP, 0); CHECK(!g_auto.step && g_ask == ((LONG64)2293 << 32 | 960), "off: back to the mode's size"); g_ask = 0; g_seen_w = 2292; g_seen_h = 960; size_frame();
+    g_mode = M_ULTRA; CHECK(auto_steps() == 1 && !s_on(S_KEEP, -1), "Ultra cannot go lower"); g_auto.step = 2; CHECK(share() > 0.333f, "more than 3x"); g_auto.step = 0; g_mode = M_QUALITY;
+    auto_test();
 
     // only what changed is written, and a file that cannot be written loses nothing
     settings_keep(); wchar_t p[MAX_PATH]; WIN32_FILE_ATTRIBUTE_DATA a, b; GetFileAttributesExW(mod_file(L"panel.ini", p), GetFileExInfoStandard, &a); Sleep(30);

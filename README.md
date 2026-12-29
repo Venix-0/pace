@@ -175,6 +175,7 @@ Only the RX 9060 XT is measured. The other cards are placed around it by their s
 | Setting | Default | What it does |
 |---|---|---|
 | Real fps limit | None | The most frames Arma itself renders. With AMD's frame generation on and no limit set, Pace uses the screen's refresh rate divided by the multiplier. |
+| Auto render scale | Off | The real fps to keep. While the graphics card cannot, Arma renders smaller than the mode says. See [below](#auto-render-scale). |
 | Motion vectors | Full | *Full*: everything that moves. *Weapon*: only your gun. *Camera*: fastest, but moving things smear. |
 | Culling | Off | The graphics card skips buildings that are fully hidden. Rarely worth it, see [below](#culling). |
 | Anti-Lag 2 | Off | AMD's input delay reduction. Helps most when the graphics card is the limit. Off with XeSS frame generation, which brings its own. |
@@ -271,6 +272,16 @@ FSR and XeSS build a sharp picture from several small ones. For that they need f
 
 **FSR or XeSS.** In tests on the RX 9060 XT, FSR was closer to a full-size picture while the camera moved, and XeSS while it stood still. At 3440 × 1440 XeSS took 3.8 ms of graphics card time a frame, FSR 2.9 ms.
 
+### Auto render scale
+
+Set it to the real fps you want to keep, for example 60. When the graphics card is what holds Arma back, Pace makes the render size smaller in up to two steps, to 76 % and 56 % of the mode's pixels, and goes back when there is room again.
+
+- **It only helps when the graphics card is the limit.** In a big city that is mostly the processor. Pace sees the difference and leaves the size alone. If a smaller size brings nothing, it is taken back.
+- **Each change stops the picture for a moment**, about 25 to 100 ms on the test PC. So Pace waits some seconds before a change, and longer each time it went back up too early.
+- *Ultra* is already the smallest size the upscalers take, so it has no steps. It needs *Short queue* on the Dev tabs, which is on by default.
+
+In a test with too much work for the graphics card it went from 36 to 60 real fps. It has not been tried in Arma yet.
+
 ### Motion vectors
 
 For anything that stands still, the camera's movement and the depth say where a pixel was. People, vehicles, plants and your weapon move by themselves, and without their own vectors they would smear.
@@ -339,6 +350,8 @@ A frame that is finished early and then waits in a queue is old when you see it.
 | **Just-in-time start** | Pace measures how long finished frames wait and starts the next one that much later, so it uses newer input. |
 | **Anti-Lag 2** | AMD's driver holds the processor back right before the game reads your input. |
 | **Even pacing** | Arma's frame times jump, above all in cities. The helper shows early frames a little later, at a beat just under their average. Arma works on its next frame meanwhile, so this costs no frame rate, only a little delay. Not used above about 80 real fps. |
+
+After a slow stretch, AMD's frame generation can hold the game at the slow rate although it could be faster again. Pace sets its pacing so that it lets go: in tests between 28 and 51 real fps that gave 5 to 22 ms less delay with uneven frames, and up to 19 % more real fps.
 
 The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
 
