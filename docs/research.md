@@ -7,7 +7,7 @@ Branch `engine-translator`, from `main` at `0b13e44` (1.2.3), 2026-12-29. No mod
 | Mode | Works in tests | Gain over today's Pace | Proposal |
 |---|---|---|---|
 | CLASSIC | yes | - | stays the default and the fallback |
-| VK-PROXY (helper with Vulkan) | yes, on one RX 9060 XT | none measured: the same FSR, another API | **go**, if a Vulkan present is wanted for its own sake |
+| VK-PROXY (helper with Vulkan) | each part on its own, on one RX 9060 XT; not yet as one helper | not measured, none expected: the same FSR, another API | **go only with a waiver**: it cannot have XeSS frame generation, Xe Low Latency or NoExcuse, and the plan asks for every feature in every mode |
 | VK-DRIVER (DXVK under the game) | only in part: Pace cannot share pictures with it as it does today, half of the object motion is lost, no culling, no Anti-Lag 2 | unknown: only Arma can tell | **hold**, until one test in Arma without Pace's upscaling shows more fps |
 | DX12-ON12 | yes, complete | none: about 5 times the frame time in a draw-heavy test, no Anti-Lag 2; CLASSIC already presents with Direct3D 12 | **no-go** |
 
@@ -42,7 +42,7 @@ So CLASSIC already presents with Direct3D 12, in every setting that uses the hel
 | | Technique | Verdict | Evidence |
 |---|---|---|---|
 | T1 | DXVK's DLLs in the game folder | **keep for the test in Arma, discard for shipping** | `arma3_x64.exe` imports `d3d11.dll` and `dxgi.dll` by bare name, neither is in Windows' KnownDLLs, and it has no `SetDefaultDllDirectories`: the pair would be picked. In the game: UNVERIFIED (4.2). No way back without a restart |
-| T2 | Forwarding shim DLL | **discard** | T3 reaches the same calls with no extra file in the game folder |
+| T2 | Forwarding shim DLL | **discard** | FAIL: with a small `d3d11.dll` beside the test program that gave out an On12 device, `hooks_test` and `weapon_test` crashed, object motion was zero and culling skipped nothing. The same device put in at Pace's hook (T3) passes all of them. Likely cause, UNVERIFIED: `from_d3d11`, see section 5 |
 | T3 | Catch the create call, load another Direct3D by full path | **keep** | PASS: with Windows' pair already loaded and bound, DXVK loads from a folder of its own (4.2) |
 | T4 | Hooks in the COM tables | **keep** | they hold on all three. On DXVK they stay in place without being renewed |
 | T5 | D3D11On12 | **works, discard** | 4.4 |
@@ -80,7 +80,7 @@ The lost motion is not explained. Pace decides exactly the same on the processor
 
 ### 4.3 (0.3) Sharing with the helper, the decisive one
 
-`tests/interop_test.cpp`: two processes, four picture formats, every pixel compared, both directions, and waits queued on the graphics card before the signal exists.
+`tests/interop_test.cpp`: two processes, four picture formats at 640x360, both directions (the middle pixel of what the game wrote, every pixel of what the helper wrote), and waits queued on the graphics card before the signal exists.
 
 | Game's Direct3D 11 | Helper | Made by the game | Made by the helper | Fences |
 |---|---|---|---|---|
@@ -90,16 +90,16 @@ The lost motion is not explained. Pace decides exactly the same on the processor
 | On12 | Vulkan | PASS | PASS | PASS |
 | **DXVK** | Direct3D 12 | **FAIL**: not by name, and opening the handle **hangs the helper**, NT or old kind | **FAIL**: refused, `0x80070057` | made by the game FAIL, **made by the helper PASS** |
 
-**0.3 is a FAIL as planned.** The ladder below it:
+**The planned route fails.** The ladder below it:
 
 | Rung | Result |
 |---|---|
 | (i) through the processor's memory | Works. The game's half alone costs 1.0 ms for the 3440x1440 picture and 1.3 ms for scene, depth and motion at Quality, one way, and the thread waits for the graphics card. Not Arma |
-| (ii) Vulkan's external memory | **PASS**: a picture made by Direct3D 12 is opened with Vulkan calls on DXVK's own device (`IDXGIVkInteropDevice`), all four formats in both directions. Costs 0.10 ms of the game's thread per copy, and the interface is DXVK's own, without a promise to stay |
+| (ii) Vulkan's external memory | **Pictures get across**: one made by Direct3D 12 is opened with Vulkan calls on DXVK's own device (`IDXGIVkInteropDevice`), all four formats in both directions, the middle pixel compared. UNVERIFIED: ordering these copies by the shared fences (the test waits for the queue to be empty instead) and their cost on the graphics card at full size. The game's thread needs 0.10 ms per copy, and a frame needs several. The interface is DXVK's own, without a promise to stay |
 | (iii) upscale only | does not help: without shared pictures there is nothing to upscale |
 | (iv) drop VK-DRIVER, promote another mode | see section 5 |
 
-Not tried: DXVK with a Vulkan helper over opaque handles, and keyed mutexes. Rung (ii) already solves what they would.
+Not tried: DXVK with a Vulkan helper over opaque handles, and keyed mutexes. Rung (ii) looked like the shorter way.
 
 One finding for CLASSIC: a single fence signalled by both sides stalls on Windows' own Direct3D 11. Pace has one per direction, which is right and has to stay so.
 
@@ -131,7 +131,7 @@ The second row answers "helper or in the process": presenting in the game's proc
 | Upscaling, 1706x960 to 2560x1440 | PASS, FSR 4.1.2, 2.27 ms of the graphics card |
 | Frame generation | **PASS**, 4.0.2: 60 frames a second made, 120 shown; 60 without it |
 | Pace's pictures and fences from the game | PASS (4.3) |
-| Back to Direct3D 12 while the game runs: another process takes over, after the helper has ended and after it was killed between its frames | PASS, with a new child window for each helper. Pace makes one already; in the same window Windows refuses everybody after the first (`0x80070005`) |
+| Back to Direct3D 12 while the game runs: another process takes over, after the helper has ended and after it was killed between its frames | PASS, with a new child window for each helper. Pace does that already (`child_window` in `pace_bridge.c`); in the same window Windows refuses everybody after the first (`0x80070005`) |
 | How evenly the frames come, delay, video memory against today's helper | UNVERIFIED: needs a whole Vulkan helper, so Phase 2 |
 | Other cards | UNVERIFIED. By AMD's documents frame generation 4 needs an RX 9000 and Windows 11, others get 3.1.6 |
 
@@ -142,15 +142,15 @@ The second row answers "helper or in the process": presenting in the game's proc
 | Mode | For it | Against it | Risk | Proposal |
 |---|---|---|---|---|
 | CLASSIC | shipped and played | - | low | **stays**, default and fallback |
-| VK-PROXY | everything it needs passed; the game's side stays as it is; going back to CLASSIC while the game runs passed too | no gain measured; loses XeSS-FG, Xe Low Latency and NoExcuse; a second helper to keep up; one card tested | medium | **go**, AMD 2x only, and the menu says what is missing |
-| VK-DRIVER | sharing is solved by rung (ii); Vulkan could take load off the render thread, which is the one real fps chance here | object motion broken, no culling, no Anti-Lag 2, extra copies, a private interface, restart to go back. DXVK's own README warns that changed Direct3D libraries can mean a [ban in online games](https://github.com/doitsujin/dxvk#online-multi-player-games) | high | **hold** until the test in section 6; under 10 % more fps: drop it |
+| VK-PROXY | each part passed on its own (sharing, upscaling, frame generation, the way back), but no single helper has yet taken the game's pictures to the screen; the game's side stays as it is | no gain measured; loses XeSS-FG, Xe Low Latency and NoExcuse; so it breaks the plan's rule that every mode has every feature; pacing, delay and video memory unknown; a second helper to keep up; one card tested | medium | **go only if the owner waives that rule** for these three; AMD 2x only, and the menu says what is missing |
+| VK-DRIVER | rung (ii) gets pictures across; Vulkan could take load off the render thread, which is the one real fps chance here | object motion broken, no culling, no Anti-Lag 2, extra copies, a private interface, restart to go back. DXVK's own README warns that changed Direct3D libraries can mean a [ban in online games](https://github.com/doitsujin/dxvk#online-multi-player-games) | high | **hold** until the test in section 6; under 10 % more fps: drop it |
 | DX12-ON12 | complete, all tests pass | slower where Arma is slow, no Anti-Lag 2, nothing CLASSIC does not have | low to build, high for fps | **no-go** |
 
 None of the three can be promised to raise fps. VK-DRIVER is the only one that might.
 
 What Phase 1 would then be: the choice CLASSIC / Vulkan present in the menu and `panel.ini`, the watchdog for it, the helper's Vulkan side behind the same link. Nothing for the installer to put into the game folder but AMD's Vulkan DLLs.
 
-If VK-DRIVER is taken up later, `from_d3d11` in `pace_calls.h` has to change first: it asks for the loaded `d3d11.dll` by name, which with T3 is the wrong one of two.
+**Worth a look in today's Pace too:** `from_d3d11` in `pace_calls.h` asks for the loaded `d3d11.dll` by name. When another mod has its own `d3d11.dll` in the game folder, that can be the wrong one of two; Pace may then take Direct3D's own functions for another mod's and leave them unhooked. This is the likely reason for the crashes under T2, not proven, and nothing was changed here. VK-DRIVER would need it fixed first.
 
 ## 6. What only the owner can run
 
@@ -168,13 +168,13 @@ BattlEye off, not online. Same save, same spot, view distance 15 km, one minute 
 
 If step 4 is not at least 10 % faster than step 1, VK-DRIVER is dropped.
 
-**Any PC:** F11 > Dev > Tests > *Check the renderer* writes into `pace.log` whose Direct3D the game runs on, the versions, and what reaches Direct3D 12. It changes nothing.
+**Where Pace runs:** F11 > Dev > Tests > *Check the renderer* writes into `pace.log` whose Direct3D the game runs on, the versions, and what reaches Direct3D 12. It changes nothing. The F11 menu only opens once the helper has started, so it is not there in the DXVK test above; DXVK's own log is the proof there.
 
 ## 7. What was added on this branch
 
 | File | What |
 |---|---|
-| `pace_backend.h`, new | *Check the renderer*. It shares nothing on a foreign Direct3D 11, because that hangs (4.3) |
+| `pace_backend.h`, new | *Check the renderer*. It shares nothing on a foreign Direct3D 11, because that hangs (4.3). Out of reach on DXVK for now, since the F11 menu needs a running helper |
 | `pace_core.c`, `pace_settings.h`, extended | one include; one row and its action |
 | `build.bat`, extended | runs `backend_test` |
 | `tests/backend_test.c`, new | that check, on Windows' own Direct3D 11 and on DXVK |
