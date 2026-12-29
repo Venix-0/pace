@@ -4,6 +4,8 @@
 //   vulkan_test.exe <folder with amd_fidelityfx_loader_vk.dll and the two beside it>
 // Not part of build.bat: needs the Vulkan headers and AMD's (FidelityFX-SDK, Kits\FidelityFX, on the compiler's path). Neither is in this repository.
 #include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
 #define VK_USE_PLATFORM_WIN32_KHR
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -187,16 +189,36 @@ static int helper(HWND w, const wchar_t *folder) {
     ffxConfigureDescFrameGeneration cf = {}; cf.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION; cf.swapChain = (void *)chain; set(&fg, &cf.header); vkDeviceWaitIdle(dev); drop(&fg, nullptr); drop(&sw, nullptr); if (up) drop(&up, nullptr);
     row("everything is let go", true); return fails;
 }
+// The way back to today's helper: a Direct3D 12 swapchain where Vulkan has just presented
+static int after(HWND w) {
+    IDXGIFactory4 *f; ID3D12Device *d; ID3D12CommandQueue *c; IDXGISwapChain1 *s = nullptr; D3D12_COMMAND_QUEUE_DESC qd = {}; RECT r; GetClientRect(w, &r);
+    HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&f)); if (SUCCEEDED(hr)) hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&d)); if (SUCCEEDED(hr)) hr = d->CreateCommandQueue(&qd, IID_PPV_ARGS(&c));
+    DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Width = (UINT)r.right; sd.Height = (UINT)r.bottom; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 3; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    if (SUCCEEDED(hr)) hr = f->CreateSwapChainForHwnd(c, w, &sd, nullptr, nullptr, &s);
+    for (int i = 0; i < 30 && SUCCEEDED(hr); i++) hr = s->Present(1, 0);
+    char t[40]; snprintf(t, sizeof t, "0x%08lx", (unsigned long)hr); row("then another process presents with Direct3D 12 in the game's window", hr == S_OK, t); return fails;
+}
+// A window of its own over the game's for each helper, as child_window in pace_bridge.c: Windows lets nobody else present in one that a
+// process has presented in, not even after that process has ended (0x80070005, with Direct3D 12 as with Vulkan)
+static bool child(const wchar_t *what, HWND game, const wchar_t *folder, DWORD kill_after, DWORD *code) {
+    HWND w = CreateWindowExW(WS_EX_NOPARENTNOTIFY | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, L"vulkan_test", L"", WS_CHILD | WS_DISABLED | WS_VISIBLE, 0, 0, OW, OH, game, nullptr, GetModuleHandleW(nullptr), nullptr);
+    wchar_t me[MAX_PATH], line[1200]; GetModuleFileNameW(nullptr, me, MAX_PATH); swprintf(line, 1200, L"\"%ls\" %ls %llu \"%ls\"", me, what, (unsigned long long)(UINT_PTR)w, folder);
+    STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE); SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT); PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(me, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return false;
+    double t0 = ms(); MSG m; while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, 100, QS_ALLINPUT) != WAIT_OBJECT_0) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); if (ms() - t0 > kill_after) TerminateProcess(pi.hProcess, 99); }
+    GetExitCodeProcess(pi.hProcess, code); DestroyWindow(w); return true;
+}
 static LRESULT CALLBACK proc(HWND a, UINT m, WPARAM b, LPARAM c) { return DefWindowProcW(a, m, b, c); }
 int wmain(int argc, wchar_t **argv) {
     setvbuf(stdout, nullptr, _IONBF, 0); SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc == 4 && !lstrcmpW(argv[1], L"helper")) ExitProcess((UINT)helper((HWND)(UINT_PTR)_wcstoui64(argv[2], nullptr, 10), argv[3]));
+    if (argc == 4 && !lstrcmpW(argv[1], L"after")) ExitProcess((UINT)after((HWND)(UINT_PTR)_wcstoui64(argv[2], nullptr, 10)));
     if (argc < 2) return 2;
     WNDCLASSW wc = {}; wc.lpfnWndProc = proc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"vulkan_test"; RegisterClassW(&wc);
     HWND w = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"vulkan_test", WS_POPUP | WS_VISIBLE, 0, 0, OW, OH, nullptr, nullptr, wc.hInstance, nullptr);
-    wchar_t me[MAX_PATH], line[1200]; GetModuleFileNameW(nullptr, me, MAX_PATH); swprintf(line, 1200, L"\"%ls\" helper %llu \"%ls\"", me, (unsigned long long)(UINT_PTR)w, argv[1]);
-    STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE); SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT); PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(me, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 2;
-    double t0 = ms(); MSG m; while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, 100, QS_ALLINPUT) != WAIT_OBJECT_0) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); if (ms() - t0 > 60000) { puts("  FAIL  the helper hangs"); TerminateProcess(pi.hProcess, 99); } }
-    DWORD code; GetExitCodeProcess(pi.hProcess, &code); printf("the helper ended with 0x%lx (0: all passed)\n", code); return code != 0;
+    DWORD code, back, cut, again;
+    if (!child(L"helper", w, argv[1], 60000, &code) || !child(L"after", w, argv[1], 20000, &back)) return 2;
+    puts("the same with the helper killed in the middle of its frames");
+    if (!child(L"helper", w, argv[1], 7000, &cut) || !child(L"after", w, argv[1], 20000, &again)) return 2;
+    printf("ended with %lu, %lu, killed %lu, %lu (0, 0, 99, 0: all passed)\n", code, back, cut, again); return code || back || cut != 99 || again;
 }
