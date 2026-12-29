@@ -1,6 +1,6 @@
 # Installs or removes Pace for Arma 3. Copyright (c) 2026 Venix. MIT licence.
 # AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page,
-# XeSS and DLSS (optional, experimental) from Intel's and NVIDIA's.
+# XeSS and DLSS (optional, DLSS experimental) from Intel's and NVIDIA's.
 param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask',
       [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask', [ValidateSet('ask', 'yes', 'no')][string]$DLSS = 'ask')
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,8 @@ $Fg = 'amd_fidelityfx_framegeneration_dx12.dll'
 $XessFrom = 'https://raw.githubusercontent.com/intel/xess/v3.0.2'
 $SlZip = 'https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip'
 $SlHash = '32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B'
-$SlFiles = 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'nvngx_dlss.dll'
+$XessFiles = 'libxess.dll', 'libxess_fg.dll', 'libxell.dll'
+$SlFiles = 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'nvngx_dlss.dll', 'sl.dlss_g.dll', 'nvngx_dlssg.dll', 'sl.reflex.dll', 'sl.pcl.dll'
 
 function Find-Arma {
     $places = @()
@@ -96,18 +97,17 @@ try {
             } catch { Write-Host "  NoExcuse-FG was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
-        # experimental upscalers: Pace works without them
+        # more upscaling and frame generation: Pace works without them
         $more = @()
         if ($XeSS -eq 'ask') {
-            Write-Host "`nIntel XeSS (experimental, about 78 MB) is another upscaler, for any recent graphics card."
+            Write-Host "`nIntel XeSS (about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card. Pace works without it."
             Write-Host 'Its licence: https://github.com/intel/xess/blob/main/LICENSE.txt'
             $XeSS = if ((Read-Host 'Download it from Intel and accept its licence? (y/n)') -match '^y') { 'yes' } else { 'no' }
         }
         if ($XeSS -eq 'yes') {
             try {
                 $null = New-Item -ItemType Directory "$tmp\xess"
-                Get-File "$XessFrom/bin/libxess.dll" "$tmp\xess\libxess.dll"
-                Test-Signer "$tmp\xess\libxess.dll" 'Intel Corporation'
+                foreach ($f in $XessFiles) { Get-File "$XessFrom/bin/$f" "$tmp\xess\$f"; Test-Signer "$tmp\xess\$f" 'Intel Corporation' }
                 Get-File "$XessFrom/LICENSE.txt" "$tmp\xess\Intel_XeSS_LICENSE.txt"
                 $more += 'xess'
             } catch { Write-Host "  XeSS was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -115,7 +115,7 @@ try {
         if ($DLSS -eq 'ask') {
             $DLSS = 'no'
             if ((Get-CimInstance Win32_VideoController).Name -match 'NVIDIA.*RTX') {
-                Write-Host "`nNVIDIA DLSS (experimental, never tried on a real RTX card yet) is another upscaler. The download is 276 MB, 61 MB stay."
+                Write-Host "`nNVIDIA DLSS (experimental, never tried on a real RTX card yet) is another upscaler and, on RTX 40 and later, another frame generation. The download is 276 MB, 70 MB stay."
                 Write-Host 'Its licence: https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt'
                 if ((Read-Host 'Download it from NVIDIA and accept its licence? (y/n)') -match '^y') { $DLSS = 'yes' }
             }
@@ -130,6 +130,7 @@ try {
                 try {
                     foreach ($f in $SlFiles) { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry("bin/x64/$f"), "$tmp\dlss\$f") }
                     [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('bin/x64/nvngx_dlss.license.txt'), "$tmp\dlss\NVIDIA_DLSS_LICENSE.txt")
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('bin/x64/reflex.license.txt'), "$tmp\dlss\NVIDIA_Reflex_LICENSE.txt")
                     [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('license.txt'), "$tmp\dlss\NVIDIA_Streamline_LICENSE.txt")
                 } finally { $z.Dispose() }
                 foreach ($f in $SlFiles) { Test-Signer "$tmp\dlss\$f" 'NVIDIA Corporation' }

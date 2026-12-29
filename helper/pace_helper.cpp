@@ -308,6 +308,27 @@ static Camera look(History &h, uint32_t n, const LinkFrame &f, int64_t now)
     return cam;
 }
 
+/* A camera as matrices, clip = M x column, and their inverses. */
+static void projection_matrix(const Lens &c, double *to_clip, double *from_clip)   /* view space: x right, y up, z forward */
+{
+    double a = c.far_z / (c.far_z - c.near_z), b = -c.near_z * a;
+    const double p[16] = {c.sx, 0, c.ox, 0,  0, c.sy, c.oy, 0,  0, 0, a, b,  0, 0, 1, 0};
+    const double q[16] = {1 / c.sx, 0, 0, -c.ox / c.sx,  0, 1 / c.sy, 0, -c.oy / c.sy,  0, 0, 0, 1,  0, 0, 1 / b, -a / b};
+    memcpy(to_clip, p, sizeof p);
+    memcpy(from_clip, q, sizeof q);
+}
+static void view_matrix(const Lens &c, double *to_view, double *to_world)
+{
+    const double *axis[3] = {c.r, c.u, c.f};
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) to_view[4 * i + k] = to_world[4 * k + i] = axis[i][k];
+        to_view[4 * i + 3] = -dot(axis[i], c.eye);
+        to_world[4 * i + 3] = c.eye[i];
+        to_view[12 + i] = to_world[12 + i] = 0;
+    }
+    to_view[15] = to_world[15] = 1;
+}
+
 static bool size_ok(const LinkFrame &f)
 {
     return f.render_w >= 16 && f.render_h >= 16 && f.render_w <= max_w && f.render_h <= max_h;
@@ -353,6 +374,7 @@ static Slot *begin_list(Worker &w, uint32_t n, ID3D12Fence *fence)
 static std::wstring prefix, folder;
 #include "pace_xess.h"
 #include "pace_dlss.h"
+#include "pace_xefg.h"
 
 static void open_fsr();
 
@@ -490,6 +512,35 @@ static bool configure_generation(bool on, uint64_t id, const FfxApiResource &hud
     return ffx.Configure(&generator, &c.header) == FFX_API_RETURN_OK;
 }
 
+static bool prepare_generation(ID3D12GraphicsCommandList *list, uint64_t id, const LinkFrame &f, const Camera &cam)
+{
+    ffxDispatchDescFrameGenerationPrepareV2 d = {};
+    d.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2;
+    d.frameID = id;
+    d.commandList = list;
+    d.renderSize = {f.render_w, f.render_h};
+    d.jitterOffset = {sane_jitter(f.jitter_x), sane_jitter(f.jitter_y)};
+    d.motionVectorScale = {1, 1};
+    d.frameTimeDelta = cam.dt_ms;
+    d.reset = cam.reset;
+    d.cameraNear = cam.near_z;
+    d.cameraFar = cam.far_z;
+    d.cameraFovAngleVertical = cam.fov;
+    d.viewSpaceToMetersFactor = 1;
+    d.depth = r_depth;
+    d.motionVectors = r_motion;
+    for (int i = 0; i < 3; i++) {
+        d.cameraPosition[i] = cam.pos[i];
+        d.cameraUp[i] = cam.up[i];
+        d.cameraRight[i] = cam.right[i];
+        d.cameraForward[i] = cam.forward[i];
+    }
+    ffxReturnCode_t r = ffx.Dispatch(&generator, &d.header);
+    static int lines;
+    if (r != FFX_API_RETURN_OK && lines++ == 0) say("frame generation: FFX error %u", r);
+    return r == FFX_API_RETURN_OK;
+}
+
 struct Settings { uint32_t generate, vsync, limit_us; };
 
 static Settings read_settings()
@@ -505,8 +556,9 @@ static Settings read_settings()
     return s;
 }
 
-/* The present counters of AMD's and of NoExcuse's swapchain are those of the real one. Seen on both: with generation on,
-   Present returns when the pictures of the frame before are out, its own follow; with it off its own is out too. */
+/* The present counters of these swapchains are those of the real one. Seen on AMD's and NoExcuse's: with generation on, Present
+   returns when the pictures of the frame before are out, its own follow; with it off its own is out too. Intel's says how many
+   it will show, so its count is kept here. */
 static void count_shown(bool on, uint32_t pictures, int64_t now, int64_t input)
 {
     struct Shown { uint32_t last_picture, pictures; int64_t input, interval; };   /* last_picture: the present count of the real frame */
@@ -516,10 +568,11 @@ static void count_shown(bool on, uint32_t pictures, int64_t now, int64_t input)
     static double sum;
     static bool was_on;
     UINT count = last_count;
-    must(swapchain->GetLastPresentCount(&count), "GetLastPresentCount");
+    if (xefg) count += pictures;
+    else must(swapchain->GetLastPresentCount(&count), "GetLastPresentCount");
     store(link_->shown, link_->shown + (count - last_count));
-    if (on && was_on && count > last_count) pictures = count - last_count;   /* NoExcuse may choose the number itself */
-    ring[++at % 8] = {on ? count + pictures : count, pictures, input, last_now ? (now - last_now) / pictures : 0};
+    if (!xefg && on && was_on && count > last_count) pictures = count - last_count;   /* NoExcuse may choose the number itself */
+    ring[++at % 8] = {on && !xefg ? count + pictures : count, pictures, input, last_now ? (now - last_now) / pictures : 0};
     last_count = count;
     last_now = now;
     was_on = on;
@@ -559,6 +612,8 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     Slot *s = begin_list(pr, n, f_read);
     if (!s) return false;
 
+    if (dlss_g) { nv_begin(n); nv_mark(n, sl::PCLMarker::eSimulationEnd); nv_mark(n, sl::PCLMarker::eRenderSubmitStart); }
+    if (xefg) { xefg_begin(n + 1); xefg_mark(n + 1, XELL_SIMULATION_END); xefg_mark(n + 1, XELL_RENDERSUBMIT_START); }
     ID3D12GraphicsCommandList *list = pr.list;
     ID3D12Resource *buffer = back[swapchain->GetCurrentBackBufferIndex() & 1];
     barrier(list, buffer, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -571,29 +626,9 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
         barrier(list, hudless, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         Camera cam = look(h, n, f, qpc());
         if (cam.reset) { fg_reset_id = id; pr.resets++; }
-        ffxDispatchDescFrameGenerationPrepareV2 d = {};
-        d.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2;
-        d.frameID = id;
-        d.commandList = list;
-        d.renderSize = {f.render_w, f.render_h};
-        d.jitterOffset = {sane_jitter(f.jitter_x), sane_jitter(f.jitter_y)};
-        d.motionVectorScale = {1, 1};
-        d.frameTimeDelta = cam.dt_ms;
-        d.reset = cam.reset;
-        d.cameraNear = cam.near_z;
-        d.cameraFar = cam.far_z;
-        d.cameraFovAngleVertical = cam.fov;
-        d.viewSpaceToMetersFactor = 1;
-        d.depth = r_depth;
-        d.motionVectors = r_motion;
-        for (int i = 0; i < 3; i++) {
-            d.cameraPosition[i] = cam.pos[i];
-            d.cameraUp[i] = cam.up[i];
-            d.cameraRight[i] = cam.right[i];
-            d.cameraForward[i] = cam.forward[i];
-        }
-        ffxReturnCode_t r = ffx.Dispatch(&generator, &d.header);
-        if (r != FFX_API_RETURN_OK && pr.failures++ == 0) say("frame %u: frame generation refused its inputs, error %u", n, r);
+        bool taken = xefg ? xefg_inputs(list, n + 1, f, cam, hudless) : dlss_g ? dlss_g_inputs(list, n, f, cam, hudless) : prepare_generation(list, id, f, cam);
+        if (!taken && pr.failures++ == 0) say("frame %u: frame generation refused its inputs", n);
+        if (xefg || dlss_g) on = taken;
     }
     must(list->Close(), "presenting command list Close");
     must(pr.queue->Wait(f_final, (uint64_t)n + 1), "queue Wait for FINAL");
@@ -602,7 +637,12 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     must(pr.queue->Signal(f_read, (uint64_t)n + 1), "queue Signal READ");
     s->value = (uint64_t)n + 1;
 
-    if ((on || was_on) && !configure_generation(on, id, on ? r_hudless[id & 1] : FfxApiResource{}))
+    if (dlss_g || xefg) {
+        if (dlss_g) nv_mark(n, sl::PCLMarker::eRenderSubmitEnd);
+        else xefg_mark(n + 1, XELL_RENDERSUBMIT_END);
+        if (!(xefg ? xefg_set(on ? set.generate : 0) : dlss_g_set(on ? set.generate : 0)) && pr.failures++ == 0) say("frame %u: frame generation refused its settings", n);
+        if (dlss_g && on && !dlss_g_vsync) set.vsync = 0;
+    } else if ((on || was_on) && !configure_generation(on, id, on ? r_hudless[id & 1] : FfxApiResource{}))
         if (pr.failures++ == 0) say("frame %u: frame generation refused its settings", n);
     was_on = on;
 
@@ -613,11 +653,21 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
         if (next_present > now) sleep_until(next_present);
         next_present = std::max(next_present, now) + period;
     }
+    if (dlss_g) nv_mark(n, sl::PCLMarker::ePresentStart);
+    if (xefg) { xefg_mark(n + 1, XELL_PRESENT_START); xf_ok(xf.SetPresentId(xefg, n + 1), "take the frame's id"); }
     int64_t before = qpc();
     must(swapchain->Present(set.vsync ? 1 : 0, set.vsync ? 0 : DXGI_PRESENT_ALLOW_TEARING), "Present");
     int64_t after = qpc();
     present_us_sum += (after - before) * 1000000 / qpc_freq;
-    count_shown(on, pictures, before, f.input_time);
+    if (dlss_g) {   /* shortcut: no latency figure, Streamline's queue is not like AMD's; take Reflex's report once a card is there to check it */
+        nv_mark(n, sl::PCLMarker::ePresentEnd);
+        dlss_g_after(on);
+        nv_begin(n + 1);
+    } else if (xefg) {
+        xefg_mark(n + 1, XELL_PRESENT_END);
+        count_shown(on, xefg_shown(), before, f.input_time);
+        xefg_begin(n + 2);
+    } else count_shown(on, pictures, before, f.input_time);
     store(link_->presented, n + 1);
     SetEvent(ev_presented);
     pr.frames++;
@@ -674,10 +724,10 @@ static void check_texture(ID3D12Resource *t, DXGI_FORMAT format, const char *wha
         die(LINK_FAILED, "texture %s: format %d, %llux%u", what, d.Format, (unsigned long long)d.Width, d.Height);
 }
 
-static void make_worker(Worker &w, D3D12_COMMAND_QUEUE_PRIORITY priority)
+static void make_worker(Worker &w, ID3D12Device *maker, D3D12_COMMAND_QUEUE_PRIORITY priority)   /* maker: device, or what Streamline made of it */
 {
     D3D12_COMMAND_QUEUE_DESC q = {D3D12_COMMAND_LIST_TYPE_DIRECT, priority, D3D12_COMMAND_QUEUE_FLAG_NONE, 0};
-    must(device->CreateCommandQueue(&q, IID_PPV_ARGS(&w.queue)), "CreateCommandQueue");
+    must(maker->CreateCommandQueue(&q, IID_PPV_ARGS(&w.queue)), "CreateCommandQueue");
     for (Slot &s : w.slot)
         must(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&s.allocator)), "CreateCommandAllocator");
     must(device->CreateCommandList(0, q.Type, w.slot[0].allocator, nullptr, IID_PPV_ARGS(&w.list)), "CreateCommandList");
@@ -723,11 +773,12 @@ static void open_device()
     must(adapter->GetDesc1(&d), "adapter GetDesc1");
     adapter->Release();
     factory->Release();
+    bool upscale = link_->want_upscaler == LINK_DLSS, generate = link_->want_generator == LINK_GEN_DLSS;
 #ifndef PACE_TEST_NVIDIA
-    if (link_->want_upscaler == LINK_DLSS && d.VendorId != 0x10de) say("NVIDIA: DLSS needs an RTX card");
+    if ((upscale || generate) && d.VendorId != 0x10de) say("NVIDIA: DLSS needs an RTX card");
     else
 #endif
-    if (link_->want_upscaler == LINK_DLSS) nv_open(d.AdapterLuid);
+    if (upscale || generate) nv_open(d.AdapterLuid, upscale, generate);
 }
 
 static void open_textures()
@@ -824,25 +875,9 @@ static bool is_noexcuse()
     return VerQueryValueW(&info[0], key, (void **)&name, &length) && length && wcsstr(name, L"NoExcuse");
 }
 
-/* Without a working frame generation DLL the pictures still have to reach the screen, through a plain swapchain. */
-static void open_swapchain()
+/* AMD's frame generation, or NoExcuse's under the same name, with its swapchain. */
+static bool amd_swapchain(HWND window, DXGI_SWAP_CHAIN_DESC1 &d, IDXGIFactory2 *factory)
 {
-    HWND window = (HWND)(uintptr_t)link_->window;
-    IDXGIFactory2 *factory;
-    must(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
-    DXGI_SWAP_CHAIN_DESC1 d = {};
-    d.Width = out_w;
-    d.Height = out_h;
-    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    d.SampleDesc.Count = 1;
-    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    d.BufferCount = 2;
-    d.Scaling = DXGI_SCALING_STRETCH;
-    d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    d.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
-    if (dlss) nv_wrap((void **)&factory, "factory");
-
     static ffxCreateContextDescFrameGenerationVersion version = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION, &backend.header}, FFX_FRAMEGENERATION_VERSION};
     static ffxCreateContextDescFrameGeneration g = {};
     g.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, &version.header};
@@ -870,17 +905,50 @@ static void open_swapchain()
             if (ffx.Configure(&fg_swapchain, &k.header) != FFX_API_RETURN_OK) say("the pacing threads keep spinning: tuning refused");
         }
     }
-    if (r == FFX_API_RETURN_OK) {
-        noexcuse = is_noexcuse();
-        max_generate = noexcuse ? 6 : 1;
-        say_version(&generator, noexcuse ? "frame generation (NoExcuse)" : "frame generation (AMD)");
-    } else {
+    if (r != FFX_API_RETURN_OK) {
         say("no frame generation: FFX error %u", r);
         generator = nullptr;
+        return false;
+    }
+    noexcuse = is_noexcuse();
+    max_generate = noexcuse ? 6 : 1;
+    say_version(&generator, noexcuse ? "frame generation (NoExcuse)" : "frame generation (AMD)");
+    return true;
+}
+
+/* Without a working frame generation DLL the pictures still have to reach the screen, through a plain swapchain. */
+static void open_swapchain()
+{
+    HWND window = (HWND)(uintptr_t)link_->window;
+    IDXGIFactory2 *factory;
+    must(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
+    DXGI_SWAP_CHAIN_DESC1 d = {};
+    d.Width = out_w;
+    d.Height = out_h;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    d.BufferCount = 2;
+    d.Scaling = DXGI_SCALING_STRETCH;
+    d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    d.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+    if (dlss || dlss_g) nv_wrap((void **)&factory, "factory");
+    store(link_->generator, LINK_GEN_AMD);
+
+    if (link_->want_generator == LINK_GEN_XESS && xefg_open(window, d, factory)) store(link_->generator, LINK_GEN_XESS);
+    else if (dlss_g || !amd_swapchain(window, d, factory)) {
         IDXGISwapChain1 *plain;
         must(factory->CreateSwapChainForHwnd(pr.queue, window, &d, nullptr, nullptr, &plain), "CreateSwapChainForHwnd");
         must(plain->QueryInterface(IID_PPV_ARGS(&swapchain)), "IDXGISwapChain4");
         plain->Release();
+    }
+    if (dlss_g) {
+        sl::DLSSGState state;
+        max_generate = nv_ok(nv.DLSSGGetState(VIEW_FG, state, nullptr), "slDLSSGGetState") ? std::clamp(state.numFramesToGenerateMax, 1u, LINK_FG_AUTO - 1u) : 0;
+        dlss_g_vsync = state.bIsVsyncSupportAvailable == sl::eTrue;
+        store(link_->generator, LINK_GEN_DLSS);
+        say("frame generation: DLSS, up to %ux%s", max_generate + 1, dlss_g_vsync ? "" : ", no V-Sync with it");
     }
     HRESULT hr = factory->MakeWindowAssociation(window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
     if (FAILED(hr)) say("MakeWindowAssociation: 0x%08lx", hr);
@@ -994,11 +1062,17 @@ static void shut_down(bool game_gone)
     bool idle = gpu_idle(up) && gpu_idle(pr);
     release_game();
     if (idle) {
+        if (xefg) {   /* it may still present, through Streamline's swapchain */
+            for (ID3D12Resource *&b : back) { b->Release(); b = nullptr; }
+            swapchain->Release();
+            swapchain = nullptr;
+            xefg_close();
+        }
         if (nv.Shutdown) nv_ok(nv.Shutdown(), "slShutdown");
         if (generator) ffx.DestroyContext(&generator, nullptr);
-        for (ID3D12Resource *b : back) b->Release();
+        for (ID3D12Resource *b : back) if (b) b->Release();
         if (fg_swapchain) ffx.DestroyContext(&fg_swapchain, nullptr);
-        swapchain->Release();
+        if (swapchain) swapchain->Release();
         if (upscaler) ffx.DestroyContext(&upscaler, nullptr);
         if (xess) xe.DestroyContext(xess);
         /* a process that ends with its device open takes the game's fences along: they would stay at UINT64_MAX */
@@ -1067,8 +1141,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     step("device");
     open_textures();
     step("shared textures");
-    make_worker(up, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
-    make_worker(pr, D3D12_COMMAND_QUEUE_PRIORITY_NORMAL);
+    make_worker(up, device, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+    ID3D12Device *maker = device;
+    maker->AddRef();
+    if (dlss_g) nv_wrap((void **)&maker, "device");
+    make_worker(pr, maker, D3D12_COMMAND_QUEUE_PRIORITY_NORMAL);
+    maker->Release();
     backend = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12, nullptr}, device};
     amd_dlls();
     step("AMD's DLLs");

@@ -37,12 +37,13 @@ static int al2_ready(void) {
 }
 // once a frame, right before the game reads input: the driver holds the CPU back here
 static HRESULT al2_tick(void) {
-    if ((!g_antilag && !g_al2_state) || !al2_ready()) return S_OK;
-    if (g_antilag != g_al2_state) {
+    int on = g_antilag && pfg_generator() != 1;   // XeSS's frame generation brings Xe Low Latency and wants no other
+    if ((!on && !g_al2_state) || !al2_ready()) return S_OK;
+    if (on != g_al2_state) {
         static const char ctl[] = "delag_next_osd_supported_in_dxxp = 1";
-        Al2Data d = { sizeof d, 1, g_antilag ? 1 : 2, ctl, sizeof ctl - 1, 0 };
+        Al2Data d = { sizeof d, 1, on ? 1 : 2, ctl, sizeof ctl - 1, 0 };
         g_al2->v->Update(g_al2, &d);
-        g_al2_state = g_antilag;
+        g_al2_state = on;
     }
     HRESULT hr = g_al2->v->Update(g_al2, NULL);
     return hr == S_FALSE ? S_OK : hr;
