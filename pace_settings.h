@@ -1,14 +1,14 @@
 // ---- The F11 menu's settings (included by pace_core.c). KEPT: what is a number here and a line in panel.ini. ITEMS: what the menu
 // shows, the everyday ones first (page 0), then the Dev tabs. Copyright (c) 2026 Venix.
-enum { S_NONE, S_MODE, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
+enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, S_PACING, S_CAP, S_VSYNC, S_MOTION, S_CULL, S_FPSC, S_SIZE, S_DEV, S_RESET,
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
        S_PMAX, S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY,
        S_CULLM, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_DEVRESET, S_X, S_Y, S_COUNT };
-static int g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
+static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
 static float g_ui_x, g_ui_y, g_ui_size, g_sp_slow;
 static const struct { int id; const char *key; int *i; float *f; float start, lo, hi; } KEPT[] = {   // start: with no line in the file
-    {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
+    {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_UPSCALER, "upscaler", &g_upscaler, NULL, 0, 0, 1}, {S_NONE, "generator", &g_gen, NULL, 0, 0, 1}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
     {S_TARGET, "target", &g_target, NULL, 0, 0, 1000}, {S_CAP, "cap", &g_cap, NULL, 0, 0, 1000}, {S_PACING, "pacing", &g_pacing, NULL, 1, 0, 1},
     {S_VSYNC, "vsync", &g_vsync, NULL, 0, 0, 1}, {S_MOTION, "motion", &g_motion, NULL, 0, 0, 2}, {S_NONE, "cull", &g_cull, NULL, CU_ON, CU_OFF, CU_SHOW},
     {S_ANTILAG, "antilag", &g_antilag, NULL, 0, 0, 1}, {S_FPSC, "counter", &g_corner, NULL, 2, 0, 4}, {S_LATSHOW, "latency", &g_latshow, NULL, 0, 0, 1},
@@ -37,7 +37,7 @@ static const struct { int id; const char *key; float missing; } INI[] = {
 static int ini_of(int id) { for (int i = 0; i < (int)(sizeof INI / sizeof *INI); i++) if (INI[i].id == id) return i; return -1; }
 
 // ---- What can be picked now
-static int ne_on(int id, int k) { (void)id; (void)k; return ne_in() || pfg_most_generated() >= 4; }
+static int ne_on(int id, int k) { (void)id; (void)k; return ne_in() || (!pfg_generator() && pfg_most_generated() >= 4); }
 static int up_on(int id, int k) { (void)id; (void)k; return g_mode != M_OFF; }
 static int om_on(int id, int k) { (void)id; (void)k; return g_mo_ok && !g_mo_off; }
 static int s_on(int id, int k) {   // k: a choice of it, -1 the whole row
@@ -46,10 +46,11 @@ static int s_on(int id, int k) {   // k: a choice of it, -1 the whole row
     case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() : !k || (unsigned)k <= pfg_most_generated() || ne_ready();
     case S_SCALE: return g_mode >= M_QUALITY && g_size_ok;
     case S_MOTION: return g_mo_ok;
-    case S_ANTILAG: return al2_ready();
+    case S_ANTILAG: return al2_ready() && pfg_generator() != 1;
     case S_LATSHOW: return g_corner != 0;
     case S_PACING: return g_fg != 0;
     case S_PMAX: return g_fg != 0 && g_pacing;
+    case S_UPSCALER: return upscaler_ready(k);
     case S_ENGINE: return k < 0 || engine_file(k);
     case S_APPLY: return pfg_can_restart();
     }
@@ -60,7 +61,7 @@ static float s_get(int id) {
     if (i >= 0) return ini_num(&g_ne, INI[i].key, INI[i].missing);
     if (k >= 0) return kept_get(k);
     switch (id) {
-    case S_ENGINE: return ini_num(&g_ini, "engine", (float)ne_in());
+    case S_ENGINE: return (float)engine_chosen();
     case S_GUARDS: return s_get(S_GD) > 0 && s_get(S_GH) > 0 && s_get(S_GA) > 0;
     case S_CULL: return g_cull != CU_OFF;
     case S_CULLM: return g_cull == CU_VERIFY ? 1 : g_cull == CU_SHOW ? 2 : 0;
@@ -91,6 +92,7 @@ static void s_set(int id, float v) {
     if (k >= 0) kept_set(k, v);
     switch (id) {
     case S_MODE: case S_SCALE: mode_apply(); break;
+    case S_UPSCALER: pfg_set_upscaler((unsigned)g_upscaler); if (g_upscaler != was) g_restart = pfg_can_restart(); break;
     case S_SHARP: pfg_set_sharpness(g_sharp_pct / 100); break;
     case S_FG: fg_apply(was); break;
     case S_ENGINE:
@@ -124,7 +126,7 @@ static void s_set(int id, float v) {
 static void s_info(int id, wchar_t *o, int n) {
     switch (id) {
     case 1: _snwprintf(o, n, L"%u \x00d7 %u \x2192 %u \x00d7 %u   (%.0f %%)", g_render_w, g_render_h, g_out_w, g_out_h, g_out_w ? 100.0 * g_render_w / g_out_w : 0); break;
-    case 2: _snwprintf(o, n, L"%ls / %ls", pfg_upscales() ? L"AMD FSR" : L"-", !pfg_generates() ? L"-" : pfg_most_generated() >= 4 ? L"NoExcuse FG" : L"AMD FG"); break;
+    case 2: _snwprintf(o, n, L"%ls / %ls", pfg_upscaler_name(), !pfg_generates() ? L"-" : pfg_generator() ? L"XeSS FG" : pfg_most_generated() >= 4 ? L"NoExcuse FG" : L"AMD FG"); break;
     case 3: _snwprintf(o, n, L"%d objects, %.2f ms", (int)g_mo_shown, g_mo_ms); break;
     case 4: { unsigned t = g_mo_kept + g_mo_twice; _snwprintf(o, n, L"%.0f %% kept from the last frame", t ? 100.0 * g_mo_kept / t : 0); break; }
     case 5: _snwprintf(o, n, L"%llu draws skipped, %u wrong", (unsigned long long)g_cu_total_skips, g_cu_false); break;
@@ -133,8 +135,9 @@ static void s_info(int id, wchar_t *o, int n) {
     }
 }
 static const wchar_t *const N_MODE[] = {L"Off", L"Native", L"Quality", L"Balanced", L"Perf", L"Ultra"};
+static const wchar_t *const N_UP[] = {L"FSR", L"XeSS"};
 static const wchar_t *const N_FG[] = {L"Off", L"2x", L"3x", L"4x", L"5x", L"6x", L"Auto"};
-static const wchar_t *const N_ENG[] = {L"AMD", L"NoExcuse"};
+static const wchar_t *const N_ENG[] = {L"AMD", L"NoExcuse", L"XeSS"};
 static const wchar_t *const N_MV[] = {L"Full", L"Weapon", L"Camera"};
 static const wchar_t *const N_FPS[] = {L"Off", L"Top left", L"Top right", L"Low left", L"Low right"};
 static const wchar_t *const N_QC[] = {L"Off", L"Auto", L"Mild", L"Strong"};
@@ -151,11 +154,12 @@ static const wchar_t *const N_TABS[] = {L"Image", L"Motion", L"Frames", L"NoExcu
 #define RS L"   Needs Restart below, or the next game start."
 const MenuItem ITEMS[] = {
     HEAD(0, L"UPSCALING"),
-    CHOICE(0, "mode", L"Mode", N_MODE, 2, s_on, 0, L"Native: best image. Quality and below: Arma renders smaller, FSR rebuilds it.") S_MODE},
+    CHOICE(0, "mode", L"Mode", N_MODE, 2, s_on, 0, L"Native: best image. Quality and below: Arma renders smaller, the upscaler rebuilds it.") S_MODE},
+    CHOICE(0, "upscaler", L"Upscaler", N_UP, 0, s_on, 0, L"AMD's FSR or Intel's XeSS. XeSS also runs on other makers' cards.") S_UPSCALER},
     SLIDER(0, "sharp", L"Sharpness", 0, 100, 1, 66, L"%.0f %%", L"Off", up_on, 0, L"Sharpens the finished picture. Too much makes leaves and wires shimmer.") S_SHARP},
     HEAD(0, L"FRAME GENERATION"),
     CHOICE(0, "fg", L"Multiplier", N_FG, 1, s_on, 0, L"Shown frames for each real one. 2x is the steadiest. More than 2x changes to NoExcuse by itself.") S_FG},
-    CHOICE(0, "engine", L"Engine", N_ENG, 1, s_on, 0, L"AMD: 2x only, paced by the driver. NoExcuse: up to 6x. The picture holds for a second.") S_ENGINE},
+    CHOICE(0, "engine", L"Engine", N_ENG, 1, s_on, 0, L"AMD 2x, NoExcuse up to 6x, Intel's XeSS 2x.") S_ENGINE},
     SLIDER(0, "target", L"Shown fps limit", 0, 360, 5, 0, L"%.0f fps", L"Screen", ne_on, MENU_LAZY, L"The most frames shown, and what Auto aims for. NoExcuse only.") S_TARGET},
     TOGGLE(0, "guards", L"Artifact guards", 1, ne_on, 0, L"Fewer halos on generated frames, a little more GPU time. NoExcuse only.") S_GUARDS},
     TOGGLE(0, "pacing", L"Even pacing", 1, s_on, 0, L"Hands frames over at an even beat. Smoother, costs a little fps.") S_PACING},
@@ -264,6 +268,8 @@ static void menu_boot(void) {
     if (!ini_line(&g_ini, "mode")) settings_import();
     g_mo_small_px = g_mo_min_px;
     motion_apply();
+    pfg_set_upscaler((unsigned)g_upscaler);
+    pfg_set_generator((unsigned)g_gen);
     pace_engine_swap();   // a choice that waited for this start
     ne_config();
     if (ini_num(&g_ini, "tearoff", 0) == 0) { ini_put(&g_ne, "TearFree", "0"); ini_put(&g_ini, "tearoff", "1"); }   // once: it was on at first and costs about 6 ms of delay

@@ -849,6 +849,7 @@ void pfg_stop(void) {
     DROP(g_dev);
     g_lost = 0;
 }
+static uint32_t g_want_upscaler, g_want_generator;   // LINK_FSR.., LINK_GEN_AMD.., for the next helper
 static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir, uint32_t generate) {
     IDXGIDevice *xd = NULL;
     IDXGIAdapter *ad = NULL;
@@ -865,7 +866,7 @@ static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir,
     if (!g_ev_gpu || !link_open(&desc, g_fmt, exe, log_dir) || !make_shaders() || !make_pictures()) return 0;
     warm_up();
     find_refresh();
-    g_link->vsync = (uint32_t)g_vsync; g_link->limit_us = g_limit; g_link->generate = generate;
+    g_link->want_upscaler = g_want_upscaler; g_link->want_generator = g_want_generator; g_link->vsync = (uint32_t)g_vsync; g_link->limit_us = g_limit; g_link->generate = generate;
     return link_run_helper(0);
 }
 int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UINT w, UINT h, DXGI_FORMAT back_buffer_format,
@@ -951,6 +952,13 @@ void pfg_set_steady_max(float percent) { sp_max = 1 + fmin(fmax(percent, 0), 100
 void pfg_pacing_stats(double *work, double *shown, double *vary) { *work = g_stat[0]; *shown = g_stat[1]; *vary = g_stat[2]; }
 double pfg_refresh(void) { return g_refresh > 0 ? 1000 / g_refresh : 0; }
 unsigned pfg_most_generated(void) { return g_link ? g_link->max_generate : 0; }
+void pfg_set_upscaler(unsigned which) { g_want_upscaler = which; if (g_link) g_link->want_upscaler = which; }
+const wchar_t *pfg_upscaler_name(void) {
+    static const wchar_t *const N[] = {L"AMD FSR", L"Intel XeSS"};
+    return pfg_running() ? N[min(g_link->upscaler, 1u)] : L"-";
+}
+void pfg_set_generator(unsigned which) { g_want_generator = which; if (g_link) g_link->want_generator = which; }
+unsigned pfg_generator(void) { return pfg_running() ? min(g_link->generator, 1u) : g_want_generator; }
 unsigned pfg_upscales(void) { return pfg_running() ? 2 : 0; }
 unsigned pfg_generates(void) { return pfg_running() && g_link->max_generate ? 2 : 0; }
 unsigned pfg_frames_made(void) { return g_frame; }

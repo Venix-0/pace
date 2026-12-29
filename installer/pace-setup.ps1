@@ -1,11 +1,15 @@
 # Installs or removes Pace for Arma 3. Copyright (c) 2026 Venix. MIT licence.
-# AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page.
-param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask')
+# AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page,
+# XeSS (optional) from Intel's.
+param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask',
+      [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads many times slower
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Amd = 'GPUOpen-LibrariesAndSDKs/FidelityFX-SDK'; $AmdTested = 'v2.4.0'
 $Fg = 'amd_fidelityfx_framegeneration_dx12.dll'
+$XessFrom = 'https://raw.githubusercontent.com/intel/xess/v3.0.2'
+$XessFiles = 'libxess.dll', 'libxess_fg.dll', 'libxell.dll'
 
 function Find-Arma {
     $places = @()
@@ -23,6 +27,10 @@ function Find-Arma {
 function Test-Pace([string]$file) { (Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).VersionInfo.ProductName -eq 'Pace' }
 function Get-File([string]$url, [string]$to) { Write-Host "  $url"; Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $to }
 function Get-Latest([string]$repo) { Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases/latest" }
+function Test-Signer([string]$file, [string]$who) {
+    $s = Get-AuthenticodeSignature -LiteralPath $file
+    if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "O=`"?$who") { throw "$(Split-Path $file -Leaf) is not signed by $who" }
+}
 function Get-Amd([string]$tag, [string]$to) {   # only files that AMD signed are taken
     $from = "https://raw.githubusercontent.com/$Amd/$tag/Kits/FidelityFX"
     foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', $Fg) {
@@ -86,6 +94,21 @@ try {
             } catch { Write-Host "  NoExcuse-FG was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
+        if ($XeSS -eq 'ask') {
+            Write-Host "`nIntel XeSS (about 101 MB) is another upscaler and another 2x frame generation, for any recent graphics card. Pace works without it."
+            Write-Host 'Its licence: https://github.com/intel/xess/blob/main/LICENSE.txt'
+            $XeSS = if ((Read-Host 'Download it from Intel and accept its licence? (y/n)') -match '^y') { 'yes' } else { 'no' }
+        }
+        $xe = $false
+        if ($XeSS -eq 'yes') {
+            try {
+                $null = New-Item -ItemType Directory "$tmp\xess"
+                foreach ($f in $XessFiles) { Get-File "$XessFrom/bin/$f" "$tmp\xess\$f"; Test-Signer "$tmp\xess\$f" 'Intel Corporation' }
+                Get-File "$XessFrom/LICENSE.txt" "$tmp\xess\Intel_XeSS_LICENSE.txt"
+                $xe = $true
+            } catch { Write-Host "  XeSS was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+
         if ((Test-Path -LiteralPath $dll) -and -not (Test-Pace $dll)) { Move-Item -LiteralPath $dll $other -Force; Write-Host "`nAnother mod's dinput8.dll is kept as dinput8.dll.before_pace." }
         $null = New-Item -ItemType Directory "$dir\licenses" -Force
         foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') { Copy-Item -LiteralPath "$tmp\amd\$f" $dir -Force }
@@ -98,13 +121,17 @@ try {
             Copy-Item -LiteralPath "$tmp\ne\LICENSE" "$dir\licenses\NoExcuse-FG_LICENSE.txt" -Force
             if (-not (Test-Path -LiteralPath "$dir\rdna3_mlfg.ini")) { Copy-Item -LiteralPath "$tmp\ne\rdna3_mlfg.ini" $dir }
         }
+        if ($xe) {
+            Copy-Item "$tmp\xess\*.dll" $dir -Force
+            Copy-Item "$tmp\xess\*.txt" "$dir\licenses" -Force
+        }
         # the engine chosen in the menu stays: fg_mfg_on.txt is Pace's mark for NoExcuse
         $engine = if ((Test-Path -LiteralPath "$dir\fg_mfg_on.txt") -and (Test-Path -LiteralPath "$dir\$Fg.noexcuse")) { 'noexcuse' } else { 'amd-original' }
         Copy-Item -LiteralPath "$dir\$Fg.$engine" "$dir\$Fg" -Force
         Copy-Item -LiteralPath "$PSScriptRoot\pace_helper.exe" $dir -Force
         Copy-Item -LiteralPath "$PSScriptRoot\dinput8.dll" $dll -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })." -ForegroundColor Green
+    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })$(if ($xe) { ', XeSS' })." -ForegroundColor Green
     Write-Host 'Turn BattlEye off in the Arma 3 Launcher, start the game and press F11.'
     if ($ne -and -not ((Get-CimInstance Win32_VideoController).Name -match 'RX 90')) { Write-Host 'On RX 6000 and RX 7000 cards NoExcuse-FG also needs its own setup_shaders.bat, from its zip, run once.' }
 } catch { Write-Host "`n$($_.Exception.Message)" -ForegroundColor Red; exit 1 }

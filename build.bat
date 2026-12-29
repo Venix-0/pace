@@ -1,12 +1,14 @@
 @echo off
 rem Builds dinput8.dll and pace_helper.exe (and with "build.bat test" also runs the tests). The two must be installed together.
 rem Needs llvm-mingw 20261006 (UCRT, x86_64 host), its bin folder on PATH, and AMD's FidelityFX SDK
-rem headers (folder with api, upscalers, framegeneration) in ..\sdks\ffx or in %FFX%. See README.md.
+rem headers (folder with api, upscalers, framegeneration) in ..\sdks\ffx or in %FFX%; Intel's XeSS 3
+rem headers (folder with xess) in ..\sdks\xess\inc or in %XESS%. See README.md.
 setlocal
 cd /d "%~dp0"
 if "%CC%"=="" set "CC=x86_64-w64-mingw32-clang"
 if "%CXX%"=="" set "CXX=x86_64-w64-mingw32-clang++"
 if "%FFX%"=="" set "FFX=..\sdks\ffx"
+if "%XESS%"=="" set "XESS=..\sdks\xess\inc"
 if "%WINDRES%"=="" set "WINDRES=x86_64-w64-mingw32-windres"
 if not exist build mkdir build
 
@@ -14,7 +16,7 @@ rem pace.rc: the version resource (Properties > Details)
 "%WINDRES%" -O coff -o build/pace_res.o pace.rc || exit /b 1
 rem --no-insert-timestamp keeps the build reproducible: the same compiler gives the same file; not stripped (see pace.rc)
 "%CC%" -O2 -Wall -Wextra -shared -static -Wl,--no-insert-timestamp -o build/dinput8.dll pace_loader.c pace_core.c pace_bridge.c pace_panel.c pace_render.c build/pace_res.o -ldxguid pace.def -lgdi32 || exit /b 1
-"%CXX%" -std=c++17 -O2 -Wall -Wextra -static -s -mwindows -Wl,--no-insert-timestamp -isystem "%FFX%" -o build/pace_helper.exe helper/pace_helper.cpp -ld3d12 -ldxgi -ldxguid -lversion -lshell32 || exit /b 1
+"%CXX%" -std=c++17 -O2 -Wall -Wextra -static -s -mwindows -Wl,--no-insert-timestamp -isystem "%FFX%" -isystem "%XESS%" -o build/pace_helper.exe helper/pace_helper.cpp -ld3d12 -ldxgi -ldxguid -lversion -lshell32 || exit /b 1
 echo built build\dinput8.dll and build\pace_helper.exe
 
 if /i not "%~1"=="test" exit /b 0
@@ -30,6 +32,8 @@ if not exist build\run\amd_fidelityfx_loader_dx12.dll (echo link tests skipped: 
 copy /y build\pace_helper.exe build\run\ >nul || exit /b 1
 "%CXX%" -std=c++17 -O2 -Wall -Wextra -static -o build/run/link_test.exe tests/link_test.cpp -ld3d11 -ldxgi -ldxguid -ld3dcompiler_47 -lgdi32 -luser32 || exit /b 1
 build\run\link_test.exe all || (echo link_test FAILED & exit /b 1)
+if exist build\run\libxess.dll (build\run\link_test.exe 1 up=1 || (echo link_test with XeSS FAILED & exit /b 1))
+if exist build\run\libxess_fg.dll (for %%s in (2 4 5) do build\run\link_test.exe %%s fg=1 || (echo link_test with XeSS-FG FAILED & exit /b 1))
 "%CC%" -municode -O2 -Wall -static -o build/bridge_test.exe tests/bridge_test.c pace_bridge.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\bridge_test.exe build\run || (echo bridge_test FAILED & exit /b 1)
 echo all tests passed
