@@ -19,6 +19,7 @@
 #include "../pace_link.h"
 
 static int width = 1280, height = 720, failed_checks;
+static int want, expect = -1, aside;       /* up=: Link::want_upscaler; got=: the one that must run, if another; aside: the window off the screen */
 static std::wstring folder;
 static int64_t freq;
 
@@ -180,7 +181,7 @@ static void make_game()
     RECT r = {0, 0, width, height};
     DWORD style = width >= GetSystemMetrics(SM_CXSCREEN) ? WS_POPUP : WS_OVERLAPPEDWINDOW;
     AdjustWindowRect(&r, style, FALSE);
-    g.parent = CreateWindowExW(WS_EX_NOACTIVATE, L"link_test", L"link_test", style, 0, 0, r.right - r.left, r.bottom - r.top, nullptr, nullptr, nullptr, nullptr);
+    g.parent = CreateWindowExW(WS_EX_NOACTIVATE, L"link_test", L"link_test", style, aside ? -8000 : 0, 0, r.right - r.left, r.bottom - r.top, nullptr, nullptr, nullptr, nullptr);
     ShowWindow(g.parent, SW_SHOWNOACTIVATE);
     make_child();
 
@@ -233,6 +234,7 @@ static void make_game()
     l.width = width;
     l.height = height;
     l.format = C;
+    l.want_upscaler = want;
     l.adapter_lo = ad.AdapterLuid.LowPart;
     l.adapter_hi = ad.AdapterLuid.HighPart;
 }
@@ -504,9 +506,12 @@ static void scenario1()
 {
     printf("1: upscaling\n");
     if (!start_helper()) { check(false, "helper starts"); return; }
-    picture_test("native size", width, height, 34);
+    check((int)g.link->upscaler == (expect < 0 ? want : expect), "the upscaler in use", g.link->upscaler);
+    picture_test("native size", width, height, want ? 33 : 34);   /* XeSS in motion: 34.0, FSR 4: 36.1 */
     window_test();
+    if (want) picture_test("Quality", width * 2 / 3, height * 2 / 3, 31);
     picture_test("half size", width / 2, height / 2, 31);
+    if (want) picture_test("a third", width / 3, height / 3, 27);
     check(stop_helper(), "helper ends with 0");
 }
 
@@ -882,6 +887,7 @@ int main(int argc, char **argv)
         if (k == "gen") o.gen = (int)v; else if (k == "vsync") o.vsync = (int)v; else if (k == "limit") o.limit = (int)v;
         else if (k == "burn") o.burn = (int)v; else if (k == "load") o.load = (int)v; else if (k == "secs") o.secs = (int)v;
         else if (k == "scale") o.scale = (int)v; else if (k == "fps") o.fps = v; else if (k == "noexcuse") o.nx = true;
+        else if (k == "up") want = (int)v; else if (k == "got") expect = (int)v; else if (k == "aside") aside = 1;
         else if (atoi(argv[i]) > 0) (numbers++ ? height : width) = atoi(argv[i]);
         else { printf("unknown option %s\n", argv[i]); return 2; }
     }

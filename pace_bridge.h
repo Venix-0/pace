@@ -50,6 +50,8 @@ void pfg_set_steady_max(float percent); // the most it slows an uneven game down
 
 // Figures
 void pfg_pacing_stats(double *work, double *shown, double *vary);   // the last logged window: frame time, hand-over interval, its change; ms
+void pfg_set_upscaler(unsigned which);   // 0 FSR, 1 XeSS, 2 DLSS; from the next helper on. FSR takes over for one that cannot run
+const wchar_t *pfg_upscaler_name(void);  // the one in use
 unsigned pfg_upscales(void), pfg_generates(void);   // 2 while active (the second: and the helper can generate), else 0
 unsigned pfg_frames_made(void), pfg_frames_shown(void), pfg_late_frames(void);
 double pfg_input_latency_ms(void);      // 0 unknown

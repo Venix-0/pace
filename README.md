@@ -9,6 +9,17 @@ Arma 3 has neither FSR nor frame generation of its own. Pace adds both without c
 
 <img src="docs/menu.png" alt="The Pace menu, opened with F11" width="520">
 
+> [!IMPORTANT]
+> **This is the nightly branch**, for trying new things early. It adds a choice of upscaler: **XeSS** and **DLSS** next to FSR. Both are experimental.
+>
+> | Upscaler | Cards | State |
+> |---|---|---|
+> | FSR | as in the [release](https://github.com/Venix-0/pace/releases/latest) | the default, unchanged |
+> | XeSS | any with Shader Model 6.4 | upscales correctly in tests on a Radeon RX 9060 XT, **not played with yet** |
+> | DLSS | NVIDIA RTX | tested only against a stand-in for NVIDIA's DLL, **never on an RTX card**. Reports are welcome. |
+>
+> Pick one in the F11 menu under *Upscaler*. One that cannot run gives way to FSR, and `pfg_helper.log` says why. Frame generation stays AMD's or NoExcuse-FG's. There is no download for this branch: [build it](#build-from-source), then run `installer\Install.bat` with the two built files next to it.
+
 ## Contents
 
 - [Features](#features)
@@ -89,6 +100,8 @@ The installer downloads the other parts straight from their makers, and checks t
 | What | From | Checked by |
 |---|---|---|
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
+| Intel XeSS (about 78 MB, optional, it asks first) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
+| NVIDIA DLSS (276 MB, optional, it asks first, only with an RTX card) | [NVIDIA's Streamline](https://github.com/NVIDIA-RTX/Streamline) | a fixed checksum and NVIDIA's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
 > [!WARNING]
@@ -106,6 +119,8 @@ The installer downloads the other parts straight from their makers, and checks t
 | `dinput8.dll` | Pace inside the game |
 | `Pace\pace_helper.exe` | the Direct3D 12 program |
 | `Pace\amd_fidelityfx_*.dll` | AMD's FSR and frame generation |
+| `Pace\libxess.dll` | Intel's XeSS, if it is installed |
+| `Pace\sl.*.dll`, `Pace\nvngx_dlss.dll` | NVIDIA's DLSS, if it is installed |
 | `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
 | `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
 | `Pace\shots\` | pictures from *Save FSR picture* |
@@ -124,6 +139,7 @@ Press **F11** in the game. Changes apply at once and are saved, unless the menu 
 | Setting | Default | What it does |
 |---|---|---|
 | Mode | Quality | How large Arma renders the 3D world. *Native* keeps full size and uses FSR for smoother edges. The other modes render smaller, and FSR rebuilds the picture. |
+| Upscaler | FSR | *FSR*, *XeSS* or *DLSS* (experimental). A greyed one lacks its files or, for DLSS, an NVIDIA card. The picture holds for a second while it changes. |
 | Sharpness | 66 % | Sharpens the finished picture. Too much makes leaves and wires shimmer. |
 
 <picture>
@@ -333,7 +349,8 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 
 1. Install [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (UCRT, x86_64) and put its `bin` folder on PATH.
 2. Get AMD's [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) and set `FFX` to its `Kits\FidelityFX` folder.
-3. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair.
+3. Get the headers of [Streamline](https://github.com/NVIDIA-RTX/Streamline) 2.14 and the [XeSS SDK](https://github.com/intel/xess) 3.0. Set `SL` to the first one's `include` folder and `XESS` to the second one's `inc` folder.
+4. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair.
 
 `build.bat test` also runs the main tests. The ones that need a graphics card use AMD's DLLs from `build\run` and are skipped if those are missing.
 
@@ -355,6 +372,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_antilag.h` | Anti-Lag 2 |
 | `pace_shot.h` | *Save FSR picture* |
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
+| `helper\pace_xess.h`, `helper\pace_dlss.h` | XeSS and DLSS |
 | `installer\` | install and uninstall scripts |
 | `tests\` | tests for each part, with what they check at the top of each file |
 
@@ -364,9 +382,10 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 
 - **Venix**: Pace.
 - **AMD**: FSR, frame generation and Anti-Lag 2.
+- **Intel**: XeSS. **NVIDIA**: DLSS and Streamline.
 - **versodv**: [NoExcuse-FG](https://github.com/versodv/NoExcuse-FG).
 
-Neither AMD nor versodv is involved in Pace.
+Neither AMD, Intel, NVIDIA nor versodv is involved in Pace.
 
 Pace is under the [MIT licence](LICENSE). AMD's parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 

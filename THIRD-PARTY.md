@@ -14,7 +14,11 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+`pace_helper.exe` is also built with the headers of NVIDIA's Streamline (MIT licence, (c) NVIDIA CORPORATION) and of Intel's XeSS SDK (Copyright (C) Intel Corporation). They are not in this repository.
+
 The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:
 
 - AMD's FSR files, under the [FidelityFX SDK licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/Kits/FidelityFX/docs/license.md).
+- Intel XeSS, optional, under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt).
+- NVIDIA DLSS and Streamline, optional, under the [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) and [Streamline's licence](https://github.com/NVIDIA-RTX/Streamline/blob/main/license.txt).
 - NoExcuse-FG by versodv, optional, under [its own licence](https://github.com/versodv/NoExcuse-FG/blob/main/LICENSE) (all rights reserved; personal, non-commercial use).

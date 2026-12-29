@@ -52,14 +52,24 @@ int main(int ac, char **av) {
     save("build/pt/normal.ppm"); s_set(S_DEV, 1); for (int t = 1; t <= ui_ntabs; t++) { char n[64]; set_tab(t); set_cur(-1); sprintf(n, "build/pt/dev%d.ppm", t); save(n); }
     menu_set_dev(0); g_fg = 5; menu_show((ID3D11Resource *)bb); CHECK(ui_warn != NULL, "no warning at 6x"); save("build/pt/warn6.ppm");   // 6x warns, nothing else does
     { int h6 = ui_h; g_fg = 3; menu_show((ID3D11Resource *)bb); CHECK(!ui_warn && ui_h < h6, "the warning stays at 4x"); g_fg = 1; menu_set_dev(1); }
+    #define FILE_IS(n, there) do { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, n); if (there) fclose(_wfopen(p, L"wb")); else DeleteFileW(p); g_eng.known = 0; } while (0)
+    static const char *const NV[] = {"sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll"};   // the upscalers: only with their files, DLSS only on NVIDIA
+    FILE_IS("libxess.dll", 0); for (int i = 0; i < 4; i++) FILE_IS(NV[i], 0);
+    CHECK(can_pick("upscaler", 0) && !can_pick("upscaler", 1) && !can_pick("upscaler", 2), "upscalers without their files");
+    for (int i = 0; i < 4; i++) FILE_IS(NV[i], 1);
+    CHECK(!can_pick("upscaler", 1) && !can_pick("upscaler", 2), "DLSS on an AMD card");
+    s_gpu = L"NVIDIA GeForce RTX 4070"; CHECK(can_pick("upscaler", 2), "no DLSS on an RTX"); FILE_IS(NV[2], 0); CHECK(!can_pick("upscaler", 2), "DLSS without sl.dlss.dll"); s_gpu = L"AMD Radeon RX 9060 XT";
+    FILE_IS("libxess.dll", 1); CHECK(can_pick("upscaler", 1), "no XeSS with its file");
+    g_restart = 0; s_set(S_UPSCALER, 1); CHECK(g_restart && ini_num(&g_ini, "upscaler", -1) == 1, "XeSS: restart %d", g_restart);
+    g_restart = 0; s_set(S_UPSCALER, 1); CHECK(!g_restart, "the same upscaler again restarts"); s_set(S_UPSCALER, 0); g_restart = 0;
     int names = 0, vals = 0;
     for (int i = 0; i < g_nitems; i++) { const MenuItem *t = &ITEMS[i]; if (!t->key || t->type == MENU_ACTION || !strcmp(t->key, "dev")) continue; names++;   // every setting: each value set and read back
         float keep = t->get(t->id); int n = t->type == MENU_CHOICE ? t->n : t->type == MENU_TOGGLE ? 2 : 5;
         for (int k = 0; k < n; k++) { float v = t->type == MENU_SLIDER ? ui_snap(t, t->lo + (t->hi - t->lo) * k / 4) : (float)k; if (t->id == S_CAP && v > 0 && v < 15) v = 0; if (!ui_item_on(t, -1) || (t->type == MENU_CHOICE && !ui_item_on(t, k))) continue; g_restart = 0; t->set(t->id, v); float b = t->get(t->id); vals++; CHECK(fabsf(b - v) < 0.011f, "%s set to %g reads %g", t->key, v, b); }
         t->set(t->id, keep); }
     printf("%d settings, %d values set and read back\n", names, vals);
-    menu_set_dev(0); set_cur(row("mode")); g_mode = 1; press(VK_RIGHT); CHECK(g_mode == 2, "Right on Mode: %d", g_mode); press(VK_DOWN); CHECK(ui_cur >= 0 && !strcmp(ui_it[ui_cur].key, "sharp"), "Down goes to Sharpness");
-    press('4'); press('5'); press(VK_RETURN); CHECK(g_sharp_pct == 45, "typed sharpness %g", g_sharp_pct); press(VK_UP); press(VK_UP); CHECK(!strcmp(ui_it[ui_cur].key, "dev"), "Up from the top goes to the bottom line (%s)", ui_it[ui_cur].key); press(VK_RETURN); CHECK(menu_dev_on(), "Enter on Dev"); press(VK_DOWN); CHECK(ui_cur == -2, "Down from Dev: the tabs"); press(VK_RIGHT); CHECK(ui_tab > 1 || ui_ntabs == 1, "tab by key");
+    menu_set_dev(0); set_cur(row("mode")); g_mode = 1; press(VK_RIGHT); CHECK(g_mode == 2, "Right on Mode: %d", g_mode); press(VK_DOWN); press(VK_DOWN); CHECK(ui_cur >= 0 && !strcmp(ui_it[ui_cur].key, "sharp"), "Down twice goes to Sharpness");
+    press('4'); press('5'); press(VK_RETURN); CHECK(g_sharp_pct == 45, "typed sharpness %g", g_sharp_pct); press(VK_UP); press(VK_UP); press(VK_UP); CHECK(!strcmp(ui_it[ui_cur].key, "dev"), "Up from the top goes to the bottom line (%s)", ui_it[ui_cur].key); press(VK_RETURN); CHECK(menu_dev_on(), "Enter on Dev"); press(VK_DOWN); CHECK(ui_cur == -2, "Down from Dev: the tabs"); press(VK_RIGHT); CHECK(ui_tab > 1 || ui_ntabs == 1, "tab by key");
     set_tab(1); menu_frame((ID3D11Resource *)bb, t_fg); click("motion", 2); CHECK(g_camera_only, "click Camera"); click("motion", 0); CHECK(!g_camera_only && !g_mo_off, "click Full"); click("cull", -2); CHECK(g_cull == CU_OFF, "click cull off"); click("cull", -2); CHECK(g_cull == CU_ON, "click cull on"); click("fg", 2); CHECK(g_fg == 2 && g_restart, "click 3x"); click("sharp", -1); CHECK(g_sharp_pct > 47 && g_sharp_pct < 53, "click the middle of Sharpness: %g", g_sharp_pct);
     click("reset", -2); CHECK(g_mode == 2 && g_fg == 1 && g_sharp_pct == 66, "Reset: mode %d fg %u sharp %g", g_mode, g_fg, g_sharp_pct);
     // more than 2x with AMD's engine: NoExcuse takes over, now or from the next start; other cards stay at 2x

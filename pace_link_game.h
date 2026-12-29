@@ -141,7 +141,9 @@ static int link_run_helper(uint32_t frame) {   // up to 30 s: the first start on
         return 0;
     }
     if (g_link->generate > g_link->max_generate) g_link->generate = g_link->max_generate;
-    g_log("Pace: helper ready in %u ms, frame generation %s", ms, g_link->max_generate >= 6 ? "2x-6x (NoExcuse)" : g_link->max_generate ? "2x (AMD)" : "none");
+    static const char *const UP[] = {"FSR", "XeSS", "DLSS"};
+    g_log("Pace: helper ready in %u ms, upscaling by %s%s, frame generation %s", ms, UP[min(g_link->upscaler, 2u)], g_link->upscaler != g_link->want_upscaler ? " (the chosen one cannot run, see pfg_helper.log)" : "",
+          g_link->max_generate >= 6 ? "2x-6x (NoExcuse)" : g_link->max_generate ? "2x (AMD)" : "none");
     g_watcher = CreateThread(NULL, 0, link_watch, NULL, 0, NULL);
     return g_watcher != NULL;
 }

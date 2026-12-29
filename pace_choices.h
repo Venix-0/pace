@@ -120,14 +120,21 @@ static void limit_send(void) {
 // file says that it is NoExcuse, also for its .bat files. The choice waits in panel.ini ("engine") until no helper runs: until its
 // restart, or the next start of the game
 static const wchar_t *const ENGINE[2] = {L"amd_fidelityfx_framegeneration_dx12.dll.amd-original", L"amd_fidelityfx_framegeneration_dx12.dll.noexcuse"}, MARKER[] = L"fg_mfg_on.txt";
-static struct { int known, ne, file[2]; } g_eng;   // what is on the disk: the open menu asks many times a frame
+static struct { int known, ne, file[2], xess, dlss; } g_eng;   // what is on the disk: the open menu asks many times a frame
 static void engine_look(void) {
     g_eng.ne = have(MARKER);
     for (int i = 0; i < 2; i++) g_eng.file[i] = have(ENGINE[i]);
+    g_eng.xess = have(L"libxess.dll");
+    g_eng.dlss = have(L"sl.interposer.dll") && have(L"sl.common.dll") && have(L"sl.dlss.dll") && have(L"nvngx_dlss.dll");
     g_eng.known = 1;
 }
 static int ne_in(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }
 static int engine_file(int which) { ne_in(); return g_eng.file[which]; }
+static int upscaler_ready(int which) {   // its files are there, and for DLSS an NVIDIA card; whether that is an RTX the helper finds out
+    ne_in();
+    const wchar_t *gpu = pfg_card_name();
+    return which <= 0 || (which == 1 ? g_eng.xess : g_eng.dlss && gpu && wcsstr(gpu, L"NVIDIA"));
+}
 static int ne_ready(void) {   // it can take over: its file is there and the card is one it knows (RX 6000 and later)
     static const wchar_t *const OLD[] = {L"RX 4", L"RX 5", L"Vega", L"R9 ", L"R7 "};
     const wchar_t *gpu = pfg_card_name();

@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define LINK_MAGIC 0x45434150u   /* "PACE" */
-#define LINK_VERSION 1u
+#define LINK_VERSION 2u
 #define LINK_FRAMES 4u           /* the ring of frame records */
 
 #define LINK_MAP L"_link"
@@ -38,6 +38,7 @@ enum { LINK_STARTING, LINK_READY, LINK_FAILED, LINK_DEVICE_LOST };   /* Link::st
 enum { LINK_UPSCALE = 1,   /* SCENE is render size with jitter: upscale it */
        LINK_CUT = 2,       /* no history: use nothing of earlier frames */
        LINK_NO_SCENE = 4   /* menu or loading: SCENE is a copy of FINAL, no camera, depth and motion are stale */ };
+enum { LINK_FSR, LINK_XESS, LINK_DLSS };   /* Link::want_upscaler, upscaler */
 enum { LINK_FG_OFF = 0, LINK_FG_AUTO = 6 };   /* Link::generate; 1..5 = that many generated frames per real one */
 
 typedef struct {   /* one frame, written before scene_ready / final_ready is raised for it */
@@ -55,7 +56,8 @@ typedef struct {
     uint32_t adapter_lo; int32_t adapter_hi;
     uint64_t window;               /* the HWND to present to */
     uint32_t first_frame;          /* the first frame this helper handles (not 0 after a restart) */
-    uint32_t pad0[21];
+    uint32_t want_upscaler;        /* FSR takes over if it cannot run */
+    uint32_t pad0[20];
     /* the game, at any time */
     volatile uint32_t scene_ready, final_ready, quit;
     volatile uint32_t generate, vsync, limit_us;   /* limit_us: shortest time between two shown frames, 0 none */
@@ -66,7 +68,8 @@ typedef struct {
     volatile uint32_t shown;                 /* pictures shown so far, generated ones included */
     volatile uint32_t latency_us;            /* input_time to the real frame reaching the screen, averaged over half a second; 0 unknown */
     volatile uint32_t upscale_gpu_us;        /* the upscaler's GPU time, same average */
-    uint32_t pad2[26];
+    volatile uint32_t upscaler;              /* the one in use; may drop to LINK_FSR at any time */
+    uint32_t pad2[25];
     LinkFrame frame[LINK_FRAMES];            /* frame n in [n % LINK_FRAMES] */
 } Link;
 

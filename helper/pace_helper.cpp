@@ -210,11 +210,14 @@ static void sleep_until(int64_t when)
 
 /* ------------------------------------------------------------------ camera and history */
 
+struct Lens { double r[3], u[3], f[3], sx, sy, ox, oy, near_z, far_z, eye[3]; };
+
 struct Camera {
     float near_z, far_z, fov;
     float pos[3], right[3], up[3], forward[3];
     float dt_ms;
     bool reset;
+    Lens lens, last;                       /* this frame's and the last one's */
 };
 struct History {                           /* the last frame whose pictures the next one may build on */
     bool valid;
@@ -224,8 +227,6 @@ struct History {                           /* the last frame whose pictures the 
 };
 
 static double dot(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-
-struct Lens { double r[3], u[3], f[3], sx, sy, ox, oy, near_z, far_z, eye[3]; };
 
 /* Takes a view-projection apart: its x, y and w rows are the camera's right, up and forward axes, scaled. */
 static bool take_apart(const float *m, Lens &c)
@@ -273,12 +274,14 @@ static double far_moved(const Lens &c, const float *prev)
 
 static Camera look(History &h, uint32_t n, const LinkFrame &f, int64_t now)
 {
-    Camera cam = {0.1f, 10000, 1, {}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 16, true};
-    Lens c, p;
+    Camera cam = {0.1f, 10000, 1, {}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 16, true, {}, {}};
+    Lens c = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 1, 1, 0, 0, 0.1, 10000, {}}, p;
     const char *cut = nullptr;
     double moved = 0;
+    cam.lens = cam.last = c;
     if (!take_apart(f.view, c)) cut = "bad camera";
     else {
+        cam.lens = cam.last = c;
         cam.near_z = (float)c.near_z;
         cam.far_z = (float)c.far_z;
         cam.fov = (float)(2 * atan(1 / c.sy));
@@ -287,6 +290,7 @@ static Camera look(History &h, uint32_t n, const LinkFrame &f, int64_t now)
         else if (!take_apart(f.prev_view, p)) cut = "bad last camera";
         else {
             moved = far_moved(c, f.prev_view);
+            cam.last = p;
             if (moved > 0.35) cut = "camera cut";
             /* the matrices are relative to the eye: the path through the world is the sum of the steps */
             else for (int i = 0; i < 3; i++) h.pos[i] += c.eye[i] - p.eye[i];
@@ -346,6 +350,40 @@ static Slot *begin_list(Worker &w, uint32_t n, ID3D12Fence *fence)
     return &s;
 }
 
+static std::wstring prefix, folder;
+#include "pace_xess.h"
+#include "pace_dlss.h"
+
+static void open_fsr();
+
+static bool fsr_upscale(const LinkFrame &f, const Camera &cam, uint32_t n)
+{
+    ffxDispatchDescUpscale d = {};
+    d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+    d.commandList = up.list;
+    d.color = r_scene;
+    d.depth = r_depth;
+    d.motionVectors = r_motion;
+    d.reactive = r_reactive;
+    d.output = r_up[n & 1];
+    d.jitterOffset = {sane_jitter(f.jitter_x), sane_jitter(f.jitter_y)};
+    d.motionVectorScale = {1, 1};
+    d.renderSize = {f.render_w, f.render_h};
+    d.upscaleSize = {out_w, out_h};
+    d.frameTimeDelta = cam.dt_ms;
+    d.preExposure = 1;
+    d.reset = cam.reset;
+    d.cameraNear = cam.near_z;
+    d.cameraFar = cam.far_z;
+    d.cameraFovAngleVertical = cam.fov;
+    d.viewSpaceToMetersFactor = 1;
+    d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
+    ffxReturnCode_t r = ffx.Dispatch(&upscaler, &d.header);
+    static bool said;
+    if (r != FFX_API_RETURN_OK && !said) { said = true; say("FSR: error %u", r); }
+    return r == FFX_API_RETURN_OK;
+}
+
 static bool upscale(uint32_t n, const LinkFrame &f, History &h)
 {
     static double gpu_us;
@@ -373,35 +411,14 @@ static bool upscale(uint32_t n, const LinkFrame &f, History &h)
     bool ok = size_ok(f);
     if (ok) {
         Camera cam = look(h, n, f, now);
-        ffxDispatchDescUpscale d = {};
-        d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
-        d.commandList = up.list;
-        d.color = r_scene;
-        d.depth = r_depth;
-        d.motionVectors = r_motion;
-        d.reactive = r_reactive;
-        d.output = r_up[n & 1];
-        d.jitterOffset = {sane_jitter(f.jitter_x), sane_jitter(f.jitter_y)};
-        d.motionVectorScale = {1, 1};
-        d.renderSize = {f.render_w, f.render_h};
-        d.upscaleSize = {out_w, out_h};
-        d.frameTimeDelta = cam.dt_ms;
-        d.preExposure = 1;
-        d.reset = cam.reset;
-        d.cameraNear = cam.near_z;
-        d.cameraFar = cam.far_z;
-        d.cameraFovAngleVertical = cam.fov;
-        d.viewSpaceToMetersFactor = 1;
-        d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
         up.list->EndQuery(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i);
         barrier(up.list, out, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        ffxReturnCode_t r = ffx.Dispatch(&upscaler, &d.header);
+        ok = dlss ? dlss_upscale(up.list, n, f, cam, out) : xess ? xess_upscale(up.list, f, cam, out) : fsr_upscale(f, cam, n);
         barrier(up.list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
         up.list->EndQuery(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i + 1);
         up.list->ResolveQueryData(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i, 2, up_readback, 16 * i);
-        ok = r == FFX_API_RETURN_OK;
         if (ok) refused = 0;
-        else if (++refused == 1) say("frame %u: the upscaler refused it, error %u", n, r);
+        else if (++refused == 1) say("frame %u: the upscaler refused it", n);
         if (cam.reset) up.resets++;
     } else {
         static int lines;
@@ -421,7 +438,15 @@ static bool upscale(uint32_t n, const LinkFrame &f, History &h)
     }
     must(up.queue->Signal(f_upscaled, (uint64_t)n + 1), "queue Signal UPSCALED");
     s->value = (uint64_t)n + 1;
-    if (refused >= 10) die(LINK_FAILED, "the upscaler refused 10 frames in a row");
+    if (refused >= 10 && !dlss && !xess) die(LINK_FAILED, "the upscaler refused 10 frames in a row");
+    if (refused >= 10) {
+        say("%s refused 10 frames in a row, FSR takes over", dlss ? "DLSS" : "XeSS");
+        dlss = false;
+        xess = nullptr;                    /* not destroyed: frames of it may still be on the graphics card */
+        refused = 0;
+        open_fsr();
+        store(link_->upscaler, LINK_FSR);
+    }
     up.frames++;
     return true;
 }
@@ -615,8 +640,6 @@ static DWORD WINAPI final_thread(void *)
 
 /* ------------------------------------------------------------------ start */
 
-static std::wstring prefix, folder;
-
 static int64_t step_time;
 static void step(const char *what)
 {
@@ -696,8 +719,15 @@ static void open_device()
     must(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
     must(factory->EnumAdapterByLuid({link_->adapter_lo, link_->adapter_hi}, IID_PPV_ARGS(&adapter)), "EnumAdapterByLuid");
     must(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)), "D3D12CreateDevice");
+    DXGI_ADAPTER_DESC1 d;
+    must(adapter->GetDesc1(&d), "adapter GetDesc1");
     adapter->Release();
     factory->Release();
+#ifndef PACE_TEST_NVIDIA
+    if (link_->want_upscaler == LINK_DLSS && d.VendorId != 0x10de) say("NVIDIA: DLSS needs an RTX card");
+    else
+#endif
+    if (link_->want_upscaler == LINK_DLSS) nv_open(d.AdapterLuid);
 }
 
 static void open_textures()
@@ -753,7 +783,7 @@ static void say_version(ffxContext *context, const char *what)
 
 static ffxCreateBackendDX12Desc backend;
 
-static void open_upscaler()
+static void open_fsr()
 {
     static ffxCreateContextDescUpscaleVersion version = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION, &backend.header}, FFX_UPSCALER_VERSION};
     static ffxCreateContextDescUpscale d = {};
@@ -763,6 +793,13 @@ static void open_upscaler()
     ffxReturnCode_t r = ffx.CreateContext(&upscaler, &d.header, nullptr);
     if (r != FFX_API_RETURN_OK) die(LINK_FAILED, "create the upscaler: FFX error %u", r);
     say_version(&upscaler, "upscaler");
+}
+
+static void open_upscaler()
+{
+    if (link_->want_upscaler == LINK_XESS) xess_open();
+    if (!dlss && !xess) open_fsr();
+    store(link_->upscaler, dlss ? LINK_DLSS : xess ? LINK_XESS : LINK_FSR);
 
     D3D12_QUERY_HEAP_DESC q = {D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 * SLOTS, 0};
     must(device->CreateQueryHeap(&q, IID_PPV_ARGS(&up_queries)), "CreateQueryHeap");
@@ -804,6 +841,7 @@ static void open_swapchain()
     d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
     d.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+    if (dlss) nv_wrap((void **)&factory, "factory");
 
     static ffxCreateContextDescFrameGenerationVersion version = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION, &backend.header}, FFX_FRAMEGENERATION_VERSION};
     static ffxCreateContextDescFrameGeneration g = {};
@@ -956,11 +994,13 @@ static void shut_down(bool game_gone)
     bool idle = gpu_idle(up) && gpu_idle(pr);
     release_game();
     if (idle) {
+        if (nv.Shutdown) nv_ok(nv.Shutdown(), "slShutdown");
         if (generator) ffx.DestroyContext(&generator, nullptr);
         for (ID3D12Resource *b : back) b->Release();
         if (fg_swapchain) ffx.DestroyContext(&fg_swapchain, nullptr);
         swapchain->Release();
-        ffx.DestroyContext(&upscaler, nullptr);
+        if (upscaler) ffx.DestroyContext(&upscaler, nullptr);
+        if (xess) xe.DestroyContext(xess);
         /* a process that ends with its device open takes the game's fences along: they would stay at UINT64_MAX */
         for (Worker *w : {&up, &pr}) {
             w->list->Release();
