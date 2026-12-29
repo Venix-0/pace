@@ -1,0 +1,78 @@
+// The F11 panel drawn and driven without the game: pictures of the everyday page and every Dev tab, every setting set and read
+// back, its value found again after a restart, keys and mouse through the panel's own input.
+static unsigned t_max(void); static unsigned t_be(void); static int t_vs(void); static int t_zero(void); static int t_can(void);
+#define pfg_most_generated t_fgmax_
+#define pfg_upscales t_srbe_
+#define pfg_generates t_pfge_
+#define pfg_can_restart t_canre_
+#define pfg_card_name t_gpu_
+#define COBJMACROS
+#include <windows.h>
+#include "../pace_core.c"
+#include <stdarg.h>
+static unsigned s_max = 6; unsigned t_fgmax_(void) { return s_max; } unsigned t_srbe_(void) { return 2; } unsigned t_pfge_(void) { return 2; }
+static int s_can = 1; int t_canre_(void) { return s_can; } static const wchar_t *s_gpu = L"AMD Radeon RX 9060 XT"; const wchar_t *t_gpu_(void) { return s_gpu; }
+#define unsigned_
+static int t_key; static SHORT t_akey(int vk) { return vk == t_key ? (SHORT)0x8000 : 0; }
+static HWND t_fg; static HWND WINAPI t_getfg(void) { return t_fg; }
+#undef pfg_most_generated
+#undef pfg_upscales
+#undef pfg_generates
+#undef pfg_card_name
+#define GetAsyncKeyState t_akey
+#define GetForegroundWindow t_getfg
+#define pfg_fence_dummy 0
+// the panel itself, with the test's keys
+#include "../pace_panel.c"
+#undef GetAsyncKeyState
+static char logbuf[1 << 16]; static void tlog(const char *f, ...) { va_list a; va_start(a, f); size_t n = strlen(logbuf); if (n < sizeof logbuf - 600) { vsnprintf(logbuf + n, 500, f, a); strcat(logbuf, "\n"); } va_end(a); }
+static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11Texture2D *bb, *stg; static int BW = 2560, BH = 1440; static int bad;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAILED: " __VA_ARGS__); puts(""); bad++; } } while (0)
+static void save(const char *name) {
+    float bg[4] = {.45f, .5f, .55f, 1}; ID3D11RenderTargetView *rt; ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)bb, NULL, &rt); ID3D11DeviceContext_ClearRenderTargetView(ctx, rt, bg); ID3D11RenderTargetView_Release(rt);
+    menu_frame((ID3D11Resource *)bb, t_fg); ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)stg, (ID3D11Resource *)bb); D3D11_MAPPED_SUBRESOURCE m; ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)stg, 0, D3D11_MAP_READ, 0, &m);
+    FILE *f = fopen(name, "wb"); fprintf(f, "P6\n%d %d\n255\n", BW, BH); for (int y = 0; y < BH; y++) for (int x = 0; x < BW; x++) fwrite((char *)m.pData + y * m.RowPitch + x * 4, 3, 1, f); fclose(f); ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)stg, 0); }
+static int row(const char *key) { for (int i = 0; i < ui_n; i++) if (ui_it[i].key && !strcmp(ui_it[i].key, key)) return i; return -1; }
+static int can_pick(const char *key, int v) { const MenuItem *t = &ui_it[row(key)]; return ui_item_on(t, -1) && ui_item_on(t, v); }
+static void press(int vk) { t_key = vk; menu_frame((ID3D11Resource *)bb, t_fg); t_key = 0; menu_frame((ID3D11Resource *)bb, t_fg); }
+static void mouse_to(float x, float y, int down) { ui_raw = 1; RAWINPUT r = {0}; r.header.dwType = RIM_TYPEMOUSE; float ms = BH / 1080.0f; menu_frame((ID3D11Resource *)bb, t_fg); r.data.mouse.lLastX = (LONG)((x - ui_vx) / ms); r.data.mouse.lLastY = (LONG)((y - ui_vy) / ms); menu_raw_input(&r); CHECK(!r.data.mouse.lLastX, "the game saw the mouse"); menu_frame((ID3D11Resource *)bb, t_fg);
+    memset(&r, 0, sizeof r); r.header.dwType = RIM_TYPEMOUSE; r.data.mouse.usButtonFlags = down ? RI_MOUSE_LEFT_BUTTON_DOWN : RI_MOUSE_LEFT_BUTTON_UP; menu_raw_input(&r); menu_frame((ID3D11Resource *)bb, t_fg); }
+static void click(const char *key, int value) { for (int k = 0; k < ui_nbtn; k++) if (ui_btn[k].item >= 0 && ui_it[ui_btn[k].item].key && !strcmp(ui_it[ui_btn[k].item].key, key) && ui_btn[k].value == value) { float x = ui_x + (ui_btn[k].r.left + ui_btn[k].r.right) / 2.f, y = ui_y + (ui_btn[k].r.top + ui_btn[k].r.bottom) / 2.f; mouse_to(x, y, 1); mouse_to(x, y, 0); return; } CHECK(0, "no button %s %d", key, value); }
+int main(int ac, char **av) {
+    setvbuf(stdout, NULL, _IONBF, 0); if (ac > 2) { BW = atoi(av[1]); BH = atoi(av[2]); } g_log = tlog;
+    GetCurrentDirectoryW(MAX_PATH, g_dir); wcscat(g_dir, L"\\build\\pt"); CreateDirectoryW(g_dir, NULL); wchar_t p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%ls\\Pace", g_dir); CreateDirectoryW(p, NULL);
+    _snwprintf(p, MAX_PATH, L"%ls\\Pace\\panel.ini", g_dir); DeleteFileW(p);
+    _snwprintf(p, MAX_PATH, L"%ls\\Pace\\settings.txt", g_dir); DeleteFileW(p); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\rdna3_mlfg.ini", g_dir); { FILE *f = _wfopen(p, L"wb"); fputs("[Settings]\r\nFrameGenMode=2\r\n", f); fclose(f); }
+    const char *nm[3] = {"fg_mfg_on.txt", "amd_fidelityfx_framegeneration_dx12.dll.noexcuse", "amd_fidelityfx_framegeneration_dx12.dll.amd-original"}; for (int i = 0; i < 3; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, nm[i]); FILE *f = _wfopen(p, L"wb"); fprintf(f, "%d", i); fclose(f); }
+    D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0, got; if (FAILED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, &fl, 1, D3D11_SDK_VERSION, &dev, &got, &ctx))) return 9;
+    D3D11_TEXTURE2D_DESC td = {(UINT)BW, (UINT)BH, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0, 0}; ID3D11Device_CreateTexture2D(dev, &td, NULL, &bb); td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ID3D11Device_CreateTexture2D(dev, &td, NULL, &stg);
+    t_fg = (HWND)1; g_dev = dev; g_ctx = ctx; g_out_w = g_render_w = (UINT)BW; g_out_h = g_render_h = (UINT)BH; g_running = 1; g_size_ok = 1; g_mo_ok = 1; g_mode = 2; g_fg = 1; g_fsr_on = 1; 
+    menu_boot(); g_render_w = BW * 2 / 3; g_render_h = BH * 2 / 3; CHECK(menu_start(DXGI_FORMAT_R8G8B8A8_UNORM), "panel not made");
+    menu_set_fps(46, 92); save("build/pt/closed.ppm"); set_open(1); for (int i = 0; i < 240; i++) ui_ms[ui_msn++ % UI_GRAPH_N] = 22 + 6 * sinf(i * .3f) + (i % 37 == 0) * 24;
+    save("build/pt/normal.ppm"); s_set(S_DEV, 1); for (int t = 1; t <= ui_ntabs; t++) { char n[64]; set_tab(t); set_cur(-1); sprintf(n, "build/pt/dev%d.ppm", t); save(n); }
+    menu_set_dev(0); g_fg = 5; menu_show((ID3D11Resource *)bb); CHECK(ui_warn != NULL, "no warning at 6x"); save("build/pt/warn6.ppm");   // 6x warns, nothing else does
+    { int h6 = ui_h; g_fg = 3; menu_show((ID3D11Resource *)bb); CHECK(!ui_warn && ui_h < h6, "the warning stays at 4x"); g_fg = 1; menu_set_dev(1); }
+    int names = 0, vals = 0;
+    for (int i = 0; i < g_nitems; i++) { const MenuItem *t = &ITEMS[i]; if (!t->key || t->type == MENU_ACTION || !strcmp(t->key, "dev")) continue; names++;   // every setting: each value set and read back
+        float keep = t->get(t->id); int n = t->type == MENU_CHOICE ? t->n : t->type == MENU_TOGGLE ? 2 : 5;
+        for (int k = 0; k < n; k++) { float v = t->type == MENU_SLIDER ? ui_snap(t, t->lo + (t->hi - t->lo) * k / 4) : (float)k; if (t->id == S_CAP && v > 0 && v < 15) v = 0; if (!ui_item_on(t, -1) || (t->type == MENU_CHOICE && !ui_item_on(t, k))) continue; g_restart = 0; t->set(t->id, v); float b = t->get(t->id); vals++; CHECK(fabsf(b - v) < 0.011f, "%s set to %g reads %g", t->key, v, b); }
+        t->set(t->id, keep); }
+    printf("%d settings, %d values set and read back\n", names, vals);
+    menu_set_dev(0); set_cur(row("mode")); g_mode = 1; press(VK_RIGHT); CHECK(g_mode == 2, "Right on Mode: %d", g_mode); press(VK_DOWN); CHECK(ui_cur >= 0 && !strcmp(ui_it[ui_cur].key, "sharp"), "Down goes to Sharpness");
+    press('4'); press('5'); press(VK_RETURN); CHECK(g_sharp_pct == 45, "typed sharpness %g", g_sharp_pct); press(VK_UP); press(VK_UP); CHECK(!strcmp(ui_it[ui_cur].key, "dev"), "Up from the top goes to the bottom line (%s)", ui_it[ui_cur].key); press(VK_RETURN); CHECK(menu_dev_on(), "Enter on Dev"); press(VK_DOWN); CHECK(ui_cur == -2, "Down from Dev: the tabs"); press(VK_RIGHT); CHECK(ui_tab > 1 || ui_ntabs == 1, "tab by key");
+    set_tab(1); menu_frame((ID3D11Resource *)bb, t_fg); click("motion", 2); CHECK(g_camera_only, "click Camera"); click("motion", 0); CHECK(!g_camera_only && !g_mo_off, "click Full"); click("cull", -2); CHECK(g_cull == CU_OFF, "click cull off"); click("cull", -2); CHECK(g_cull == CU_ON, "click cull on"); click("fg", 2); CHECK(g_fg == 2 && g_restart, "click 3x"); click("sharp", -1); CHECK(g_sharp_pct > 47 && g_sharp_pct < 53, "click the middle of Sharpness: %g", g_sharp_pct);
+    click("reset", -2); CHECK(g_mode == 2 && g_fg == 1 && g_sharp_pct == 66, "Reset: mode %d fg %u sharp %g", g_mode, g_fg, g_sharp_pct);
+    // more than 2x with AMD's engine: NoExcuse takes over, now or from the next start; other cards stay at 2x
+    #define DLL_IS(c0) do { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\amd_fidelityfx_framegeneration_dx12.dll", g_dir); FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == c0, "engine file %c, not %c", c, c0); } while (0)
+    s_set(S_ENGINE, 0); CHECK(g_restart, "AMD's engine: no restart"); pace_engine_swap(); s_max = 1; g_restart = 0; DLL_IS('2'); CHECK(!ne_in() && s_get(S_ENGINE) == 0 && ini_num(&g_ini, "engine", -1) < 0, "AMD's engine live");
+    s_gpu = L"NVIDIA GeForce RTX 4070"; CHECK(!can_pick("fg", 2) && can_pick("fg", 1), "another card: 2x only"); s_gpu = L"AMD Radeon RX 5700 XT"; CHECK(!can_pick("fg", 2), "RX 5000: 2x only"); s_gpu = L"AMD Radeon RX 9060 XT";
+    s_set(S_FG, 1); CHECK(!g_restart && !ne_in(), "2x changed the engine"); CHECK(can_pick("fg", 2), "3x greyed out with AMD's engine");
+    s_set(S_FG, 2); CHECK(g_fg == 2 && g_restart && s_get(S_ENGINE) == 1, "3x: fg %u, restart %d", g_fg, g_restart); pace_engine_swap(); s_max = 6; g_restart = 0; DLL_IS('1'); CHECK(ne_in() && ini_num(&g_ini, "engine", -1) < 0, "3x: NoExcuse not in place");
+    s_set(S_FG, 1); CHECK(ne_in() && s_get(S_ENGINE) == 1, "back to 2x changed the engine"); s_set(S_FG, 5); s_set(S_ENGINE, 0); CHECK(g_fg == 1 && s_get(S_ENGINE) == 0, "AMD's engine picked at 6x: fg %u", g_fg); s_set(S_FG, 3); CHECK(g_fg == 3 && s_get(S_ENGINE) == 1 && ne_in(), "changed back before the restart: fg %u", g_fg);
+    s_set(S_ENGINE, 0); pace_engine_swap(); s_max = 1; s_can = 0; g_restart = 0; s_set(S_FG, 5); CHECK(!g_restart && !ne_in() && ini_num(&g_ini, "engine", -1) == 1, "no live restart: kept for the next start"); menu_boot(); DLL_IS('1'); CHECK(ne_in() && g_fg == 5, "the next start: NoExcuse"); s_can = 1; s_max = 6; s_set(S_FG, 1); g_size_ok = 0; CHECK(!can_pick("mode", 2) && can_pick("mode", 1), "an unknown game version: native only"); g_size_ok = 1;
+    // the next start finds what was saved; the engine is changed there
+    s_set(S_SHARP, 31); s_set(S_BUDGET, 220); s_set(S_MIP, -0.5f); s_set(S_ENGINE, 0); g_sharp_pct = 0; g_mo_budget = 0; g_mip_extra = 0; menu_boot(); CHECK(g_sharp_pct == 31 && g_mo_budget == 220 && g_mip_extra == -0.5f, "after a restart: %g %d %g", g_sharp_pct, g_mo_budget, g_mip_extra);
+    CHECK(!ne_in(), "AMD's engine: the marker is gone"); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\amd_fidelityfx_framegeneration_dx12.dll", g_dir); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '2', "AMD's DLL in place (%c)", c); } s_set(S_ENGINE, 1); menu_boot(); CHECK(ne_in(), "NoExcuse back"); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '1', "NoExcuse's DLL in place (%c)", c); }
+    { FILE *f; _snwprintf(p, MAX_PATH, L"%ls\\Pace\\panel.ini", g_dir); f = _wfopen(p, L"wb"); fprintf(f, "=\nsharp=nan\nbudget=99999999\nmip=-77\nstill=\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=3\nsize=0\n"); fclose(f); menu_boot(); CHECK(g_mo_budget >= 20 && g_mo_budget <= 600 && g_mip_extra == -2 && g_sharp_pct == g_sharp_pct, "a damaged panel.ini: %d %g %g", g_mo_budget, g_mip_extra, g_sharp_pct); }
+    { LARGE_INTEGER a, b, q; QueryPerformanceFrequency(&q); menu_set_dev(1); QueryPerformanceCounter(&a); for (int i = 0; i < 20; i++) { ui_dirty = 1; menu_frame((ID3D11Resource *)bb, t_fg); } QueryPerformanceCounter(&b); printf("one redraw with Dev open: %.2f ms\n", (b.QuadPart - a.QuadPart) * 1000.0 / q.QuadPart / 20); }
+    printf(bad ? "%d FAILED\n" : "panel: all checks passed\n", bad); return bad; }
