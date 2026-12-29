@@ -29,6 +29,8 @@ build\render_test.exe || (echo render_test FAILED & exit /b 1)
 build\settings_test.exe || (echo settings_test FAILED & exit /b 1)
 "%CC%" -O2 -Wall -static -o build/setup_test.exe tests/setup_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\setup_test.exe || (echo setup_test FAILED & exit /b 1)
+"%CC%" -O2 -Wall -static -o build/backend_test.exe tests/backend_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
+build\backend_test.exe || (echo backend_test FAILED & exit /b 1)
 rem both ends of the link, with AMD's DLLs: put them and pace_helper.exe into build\run first
 if not exist build\run\amd_fidelityfx_loader_dx12.dll (echo link tests skipped: no AMD DLLs in build\run & exit /b 0)
 copy /y build\pace_helper.exe build\run\ >nul || exit /b 1

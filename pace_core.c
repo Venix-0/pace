@@ -59,6 +59,7 @@ static int ne_in(void); static const char *engine_name(void);
 #include "pace_store.h"
 #include "pace_camera.h"
 #include "pace_calls.h"
+#include "pace_backend.h"
 #include "pace_choices.h"
 #include "pace_settings.h"
 #include "pace_setup.h"
