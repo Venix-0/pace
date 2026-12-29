@@ -158,6 +158,7 @@ typedef struct {
     unsigned long long key;           // the same shader, mesh and range: the same kind of thing
     const MoConst *proj, *obj;
     float at[3], moved;               // its place in the world; how far that is from the last frame's
+    float step[3]; int known;         // the same with its direction; how sure it is which of last frame's it was: MK_...
     UINT so, nso;                     // its positions in g_mo_so (vertices); nso 0: not kept
     UINT rec, stride, nrec;           // its instance records in g_mo_rec (bytes)
     int slot, next, paired;           // the records' vertex buffer slot, -1 not instanced; the next one in its bucket, in draw order
@@ -165,12 +166,14 @@ typedef struct {
 } MoThing;
 typedef struct { UINT now, was, n; int job; float jit[2], was_jit[2], to_px[2], locked, skip; } MoSeg;   // one kept draw, as the shaders read it
 typedef struct { UINT now, was, n, stride; float eye[3], scale; } MoJob;   // one instanced draw's records to compare with last frame's
+enum { MK_NEW, MK_GUESS, MK_SURE };   // not found in the last frame; only the nearest of its kind that was new too; found
 #define MO_THINGS 8192
 #define MO_SEGS 4096
 #define MO_BUCKETS 4096
 #define MO_SO_BYTES (64u << 20)
 #define MO_REC_BYTES (16u << 20)
 #define MO_NEAR 0.04f                 // 20 cm, squared: the same place
+#define MO_FAST_PX 0.25f              // what goes this far by itself in a frame gets its motion however far away it is
 static MoThing g_mo_thing[2][MO_THINGS];
 static int g_mo_n[2], g_mo_head[2][MO_BUCKETS], g_mo_tail[MO_BUCKETS], g_mo_free[MO_BUCKETS];   // free: the first of last frame's not paired yet
 static MoSeg g_mo_seg[MO_SEGS];
@@ -323,10 +326,11 @@ static ID3D11GeometryShader *mo_gs(MoShader *s) {
     return s->gs;
 }
 // Which of last frame's things is this one? Of its kind, the first left in draw order if it is at the same place, else the
-// nearest. Farther than 20 cm only if that one was moving already: at most twice as far as it last moved.
+// nearest. Farther than 20 cm only if that one was moving already: at most twice as far as it last moved. One that was new in the
+// last frame may have come into view at full speed (a plane: 2 m a frame and more), so up to 20 m, but only as a guess.
 static MoThing *mo_pair(const MoThing *o, unsigned bucket) {
-    MoThing *all = g_mo_thing[!g_mo_me], *best = NULL;
-    float least = 400;
+    MoThing *all = g_mo_thing[!g_mo_me], *best = NULL, *guess = NULL;
+    float least = 400, least_new = 400;
     int first = 1, *from = &g_mo_free[bucket];
     while (*from >= 0 && all[*from].paired) *from = all[*from].next;
     for (int i = *from; i >= 0; i = all[i].next) {
@@ -336,8 +340,18 @@ static MoThing *mo_pair(const MoThing *o, unsigned bucket) {
         if (d == 0 || (first && d < MO_NEAR)) return q;
         first = 0;
         if (d < least && d < reach * reach) { least = d; best = q; }
+        if (q->known == MK_NEW && d < least_new) { least_new = d; guess = q; }
     }
-    return best;
+    return best ? best : guess;
+}
+// A guess counts once the thing goes on the same way in the next frame. Till then it has the camera's motion.
+static int mo_sure(MoThing *o, const MoThing *p) {
+    for (int i = 0; i < 3; i++) o->step[i] = o->at[i] - p->at[i];
+    if (o->moved < 0.2f) o->known = MK_SURE;
+    else if (p->known == MK_NEW) o->known = MK_GUESS;
+    else if (p->known == MK_SURE || mo_dist2(o->step, p->step) < (0.5f * p->moved + 0.2f) * (0.5f * p->moved + 0.2f)) o->known = MK_SURE;
+    else { o->known = MK_NEW; o->moved = 0; }   // it was another one
+    return o->known == MK_SURE;
 }
 static int mo_unseen(ID3D11DeviceContext *c) {   // writes neither colour nor depth: Arma's shadow volumes, never what a pixel shows
     ID3D11DepthStencilState *ds = NULL; ID3D11BlendState *bs = NULL; ID3D11RenderTargetView *rt = NULL;
@@ -407,11 +421,14 @@ static int mo_consider(ID3D11DeviceContext *c, unsigned kind, const UINT *a) {  
 
     MoThing *p = mo_pair(o, bucket);
     if (!p) { o->id = ++g_mo_ids; return MW_NEW; }
+    o->moved = sqrtf(mo_dist2(o->at, p->at));
+    if (!mo_sure(o, p)) { o->id = ++g_mo_ids; return MW_NEW; }   // p stays free: the one it really was may still come
     p->paired = 1;
     o->id = p->id;
-    o->moved = sqrtf(mo_dist2(o->at, p->at));
     if (!s->skinned && !locked && !inst && !memcmp(M, p->obj->f, 48)) return -1;
-    if (!locked && !inst && M[27] > 0.01f && P[5] / M[27] * (float)g_render_h < g_mo_small_px) return MW_FAR;   // 2 m at its distance
+    // 2 m at its distance. A plane is larger and fast: 1.6 km away the camera's motion is wrong by a pixel or two for it
+    float two = M[27] > 0.01f ? P[5] / M[27] * (float)g_render_h : 1e9f;
+    if (!locked && !inst && two < g_mo_small_px && o->moved * two * 0.5f < MO_FAST_PX) return MW_FAR;
     // from here on only what may have moved: asking Direct3D is slow
     if (mo_unseen(c)) return MW_UNSEEN;
     UINT nvp = 1;
@@ -527,7 +544,7 @@ static ID3D11ShaderResourceView *wp_gun(void);   // the weapon drawn alone, NULL
 static const char MO_HLSL[] =
     "struct Seg { uint now, was, n; int job; float2 jit, was_jit, to_px; float locked, skip; };\n"
     "struct Job { uint now, was, n, stride; float3 eye; float scale; };\n"
-    "cbuffer B : register(b0) { row_major float4x4 back; float2 size; float gun, unused; };\n"   // back: by the camera alone
+    "cbuffer B : register(b0) { row_major float4x4 back; float2 size; float gun, to; };\n"   // back: by the camera alone
     "StructuredBuffer<Seg> segs : register(t0);\n"
     "Buffer<float4> now : register(t1); Buffer<float4> was : register(t2);\n"
     "ByteAddressBuffer swayed : register(t3);\n"
@@ -548,6 +565,8 @@ static const char MO_HLSL[] =
     "  if (s.job >= 0 && (swayed.Load(s.job * 8) & 2)) o.pos = float4(0, 0, 0, -1);\n"   // its instances changed places: left out
     "  return o; }\n"
     "float2 ps(V i) : SV_Target {\n"
+    // the sky is drawn flat over the whole screen: its corners never move, and taken as a thing it stuck to the screen
+    "  if (i.pos.z > to || i.pos.z >= 1) discard;\n"   // to: where the world's part of the depths ends
     "  if (abs(depth[uint2(i.pos.xy)] - i.pos.z) > 2.0 / 16777215) discard;\n"   // two steps of a 24-bit depth buffer
     "  Seg s = segs[i.seg];\n"
     // through a scope's glass one sees the world: the vectors there are the camera pass's
@@ -768,9 +787,10 @@ static int mo_pass(ID3D11Resource *depth_, float jx, float jy) {   // pace_bridg
     }
     if (g_wp_ok) wp_apply(jx, jy);
     if (!g_mo_ok || !g_mo_nseg || !depth) return 0;
-    float k[20] = {0};
+    float k[20] = {0}, from;
     memcpy(k, g_cam_back, sizeof g_cam_back);
     k[16] = (float)g_render_w; k[17] = (float)g_render_h; k[18] = wp_gun() != NULL;
+    pfg_depth_range(&from, &k[19]);
     ORIG(UpdateSubresource, g_ctx)(g_ctx, (ID3D11Resource *)g_mo_pass_cb, 0, NULL, k, 0, 0);
     mo_upload(g_mo_segs, g_mo_seg, (size_t)g_mo_nseg * sizeof *g_mo_seg);
     mo_paint(depth);
