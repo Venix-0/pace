@@ -81,7 +81,7 @@ No Arma mod is needed: there is nothing to load in the launcher, and servers do 
 
 ## Install, update, remove
 
-1. Download `Pace-1.2.1.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
+1. Download `Pace-1.2.2.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
 2. Close Arma 3 and run `Install.bat`. It finds the game by itself.
 3. Turn BattlEye off in the Arma 3 Launcher, start the game and press **F11**.
 
