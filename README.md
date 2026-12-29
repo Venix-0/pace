@@ -37,6 +37,7 @@ Arma 3 has neither FSR, XeSS nor frame generation of its own. Pace adds them wit
 - **Sharp weapon and sights**: guns, scopes and reticles are drawn again at full resolution over the upscaled picture.
 - **Low latency**: a short render queue, frames started just in time and AMD Anti-Lag 2.
 - **Even pacing**: frames come at a steady beat, even when Arma's frame times jump.
+- **Sets itself up**: the first start picks the upscaler, the mode and frame generation for your graphics card and screen.
 - **Performance overlay** with real fps, shown fps and latency.
 - **Recovery**: if the Direct3D 12 program hangs or crashes, Pace starts a new one and the game keeps running.
 
@@ -80,14 +81,14 @@ Arma 3 is mostly limited by the processor, and upscaling only takes work off the
 |---|---|
 | System | Windows 10 or 11, 64-bit |
 | Game | Arma 3, 64-bit |
-| Graphics card | AMD Radeon. Only the RX 9060 XT has been tested. NVIDIA cards are not supported. XeSS needs Shader Model 6.4. |
+| Graphics card | AMD Radeon. Only the RX 9060 XT has been tested. Pace may start on NVIDIA and Intel cards too, but nobody has checked: [reports are welcome](#test-another-graphics-card). XeSS needs Shader Model 6.4. |
 | BattlEye | **Off.** Pace stays off while BattlEye runs and does nothing to get around it, so you cannot join servers that require it. |
 
 No Arma mod is needed: there is nothing to load in the launcher, and servers do not need anything either.
 
 ## Install, update, remove
 
-1. Download `Pace-1.2.0.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
+1. Download `Pace-1.2.1.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
 2. Close Arma 3 and run `Install.bat`. It finds the game by itself.
 3. Turn BattlEye off in the Arma 3 Launcher, start the game and press **F11**.
 
@@ -119,6 +120,7 @@ The installer downloads the other parts straight from their makers, and checks t
 | `Pace\sl.*.dll`, `Pace\nvngx_dlss*.dll` | NVIDIA's DLSS, if it is installed |
 | `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
 | `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
+| `Pace\report.txt` | the last [test report](#test-another-graphics-card) |
 | `Pace\shots\` | pictures from *Save FSR picture* |
 | `pace.log`, `pfg_helper.log` | logs of the two parts |
 
@@ -129,6 +131,18 @@ Pace's own code has no networking: only the installer downloads anything, and lo
 ## Settings
 
 Press **F11** in the game. Changes apply at once and are saved, unless the menu says that a restart is needed.
+
+### First start
+
+With no settings saved yet, Pace picks these by itself. Everything else starts at the defaults below, and an update keeps your settings.
+
+| | What it picks |
+|---|---|
+| Mode | *Quality*. *Balanced* or *Perf* if that is too many pixels for the card, for example an RX 6600 or RTX 3060 at 3440 × 1440. |
+| Upscaler | *FSR* on Radeon cards. *XeSS* on others, if it is installed. |
+| Multiplier | *2x*. *Off* on screens below 100 Hz, because 2x leaves the game half the screen's rate: 30 real fps at 60 Hz. |
+
+Only the RX 9060 XT is measured. The other cards are placed around it by their speed class.
 
 ### Upscaling
 
@@ -171,7 +185,19 @@ Press **F11** in the game. Changes apply at once and are saved, unless the menu 
 | Show latency | Off | Adds the time from input to picture to the overlay, without the screen's own delay. |
 | Panel size | 100 % | Size of the menu. Drag its title to move it. |
 
-**Reset** puts these settings back to their defaults. **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
+**Reset** puts these settings back to their defaults, with mode, upscaler and multiplier as at the [first start](#first-start). **Test report** is explained [below](#test-another-graphics-card). **Dev** opens experimental and test settings, such as a free render scale, texture detail, object motion limits, NoExcuse's own options and culling checks. They can look wrong or cost fps.
+
+### Test another graphics card
+
+Pace has only run on one PC, so results from other cards help a lot, good or bad:
+
+1. Play for a minute or more with Pace on.
+2. Press **F11** and click **Test report**. Pace writes `Pace\report.txt` in the Arma 3 folder.
+3. Attach that file to an [issue](https://github.com/Venix-0/pace/issues) and say what looked wrong, if anything.
+
+If Pace cannot start or turns itself off, it writes the report by itself.
+
+The report has the graphics card, driver, processor, memory, screen, fps, latency, Pace's settings and the last lines of its logs. Folders, your Windows user name and your PC's name are taken out. Nothing is sent anywhere: you can read the file before you share it.
 
 ## How it works
 
@@ -348,7 +374,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | XeSS is chosen, but FSR or AMD's frame generation runs | Install the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). `pfg_helper.log` says what is missing. |
 | 3x to 6x feels slow | Go back to 2x. Higher multipliers cost real fps and add delay. |
 | The modes do not change the render size | See `pace.log`: a game update may have changed the function Pace looks for. Arma's own Sampling option still works. |
-| Something else | Open an [issue](https://github.com/Venix-0/pace/issues) with `pace.log` and `pfg_helper.log` from the game folder. Look through them first: they can contain folder names from your PC. |
+| Something else | Open an [issue](https://github.com/Venix-0/pace/issues) with a [test report](#test-another-graphics-card). |
 
 ## Build from source
 
@@ -375,6 +401,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_link.h`, `pace_link_game.h` | the link between the two parts, starting and replacing the helper |
 | `pace_settings.h`, `pace_choices.h`, `pace_store.h`, `pace_panel.c` | settings and the F11 menu |
 | `pace_antilag.h` | Anti-Lag 2 |
+| `pace_setup.h`, `pace_report.h` | first start, test report |
 | `pace_shot.h` | *Save FSR picture* |
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
 | `helper\pace_xess.h`, `helper\pace_xefg.h` | XeSS upscaling and frame generation |

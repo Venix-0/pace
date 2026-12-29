@@ -58,6 +58,7 @@ unsigned pfg_upscales(void), pfg_generates(void);   // 2 while active (the secon
 unsigned pfg_frames_made(void), pfg_frames_shown(void), pfg_late_frames(void);
 double pfg_input_latency_ms(void);      // 0 unknown
 double pfg_refresh(void);               // Hz of the screen the game is on, 0 unknown
+double pfg_screen_rate(HWND window);    // the same for any window, also before pfg_start
 const wchar_t *pfg_card_name(void);
 void pfg_own_time(double *hudless_ms, double *present_ms, double *of_it_waiting_ms, unsigned *frames);   // sums since the last call
 void pfg_queue_waits(unsigned *queued, unsigned *frames);   // GPU waits for the helper's reading / frames, since the last call
