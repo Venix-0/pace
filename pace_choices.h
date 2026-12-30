@@ -170,20 +170,21 @@ static void limit_send(void) {
 // panel.ini ("engine") until no helper runs: until its restart, or the next start of the game. XeSS is g_gen
 static int g_gen;   // 0 the DLL of AMD's name, 1 XeSS
 static const wchar_t *const ENGINE[2] = {L"amd_fidelityfx_framegeneration_dx12.dll.amd-original", L"amd_fidelityfx_framegeneration_dx12.dll.noexcuse"}, MARKER[] = L"fg_mfg_on.txt";
-static struct { int known, ne, file[3], xess; } g_eng;   // what is on the disk: the open menu asks many times a frame
+static struct { int known, ne, file[3], xess, vulkan; } g_eng;   // what is on the disk: the open menu asks many times a frame
 static void engine_look(void) {
     g_eng.ne = have(MARKER);
     for (int i = 0; i < 2; i++) g_eng.file[i] = have(ENGINE[i]);
     g_eng.xess = have(L"libxess.dll");
     g_eng.file[2] = have(L"libxess_fg.dll") && have(L"libxell.dll");
+    g_eng.vulkan = have(VULKAN_EXE) && have(L"amd_fidelityfx_loader_vk.dll") && have(L"amd_fidelityfx_upscaler_vk.dll") && have(L"amd_fidelityfx_framegeneration_vk.dll");
     g_eng.known = 1;
 }
 static int ne_placed(void) { if (!g_eng.known) engine_look(); return g_eng.ne; }   // NoExcuse's DLL has AMD's name
-static int ne_in(void) { return ne_placed() && !pfg_generator(); }                  // and is the one that runs
+static int ne_in(void) { return ne_placed() && !pfg_generator() && !pfg_vulkan(); }   // and is the one that runs
 static int engine_file(int which) { ne_placed(); return g_eng.file[which]; }
 static int engine_chosen(void) { return g_gen ? g_gen + 1 : (int)ini_num(&g_ini, "engine", (float)ne_placed()); }
 static const char *const ENGINE_NAME[3] = {"AMD's own DLL", "NoExcuse", "XeSS"};
-static const char *engine_name(void) { return ENGINE_NAME[min(engine_chosen(), 2)]; }
+static const char *engine_name(void) { return ENGINE_NAME[pfg_vulkan() ? 0 : min(engine_chosen(), 2)]; }
 static int upscaler_ready(int which) { ne_placed(); return which <= 0 || g_eng.xess; }   // its file is there
 static int ne_can(void) {   // its file is there and the card is one it knows (RX 6000 and later)
     static const wchar_t *const OLD[] = {L"RX 4", L"RX 5", L"Vega", L"R9 ", L"R7 "};
@@ -192,7 +193,7 @@ static int ne_can(void) {   // its file is there and the card is one it knows (R
     for (int i = 0; i < 5; i++) if (wcsstr(gpu, OLD[i])) return 0;
     return 1;
 }
-static int ne_ready(void) { return ne_can() && pfg_generates(); }   // it can take over
+static int ne_ready(void) { return ne_can() && pfg_generates() && !pfg_vulkan(); }   // it can take over
 // NoExcuse reads its file when it starts. Its own limit makes finished frames queue in Present (6x at 45 fps: 98 ms of delay, 28
 // without), so only Auto gets one, to aim at
 static void ne_config(void) {
@@ -227,9 +228,43 @@ static int engine_put(int ne) {   // no helper runs. 0: it stays as it was
     g_log("Pace: frame generation by %s", ENGINE_NAME[ne]);
     return 1;
 }
-void pace_engine_swap(void) {   // pfg_restart calls it when the old helper has ended
+
+// ---- The renderer: who shows the finished picture. 0 Classic: pace_helper.exe with Direct3D 12. 1: pace_helper_vk.exe with Vulkan, which
+// has only AMD's 2x. Arma itself draws with Direct3D 11 either way
+static int g_renderer, g_vulkan_new;   // g_vulkan_new: frames since the helper with Vulkan started, 0 when that is over
+static wchar_t g_rend_tip[200] = L"Classic is the usual way. Vulkan: experimental, FSR 2x or XeSS upscaling, no fps gain expected.";
+static int vulkan_there(void) { ne_placed(); return g_eng.vulkan; }
+static const wchar_t *renderer_name(void) { return !pfg_running() ? L"DX11 vanilla" : pfg_vulkan() ? L"Vulkan present (proxy)" : L"DX12 present (Classic)"; }   // what runs, not what was picked
+static void renderer_send(void) {   // for the next helper
+    wchar_t p[MAX_PATH];
+    if (g_renderer && !vulkan_there()) g_log("Pace: Vulkan present is chosen, but %ls or AMD's three Vulkan DLLs are not in the Pace folder: Classic", VULKAN_EXE);
+    pfg_set_vulkan(g_renderer && vulkan_there() ? mod_file(VULKAN_EXE, p) : NULL);
+}
+static void renderer_settle(void) {   // a helper has started: with Vulkan or, when that failed, the usual one. Then the next start does not try it again
+    if (g_renderer && !pfg_vulkan()) {
+        g_renderer = 0;
+        lstrcpynW(g_rend_tip, L"Vulkan did not work here, so Classic is back. pace.log says why.", 200);
+        settings_keep();
+    }
+}
+static void vulkan_mark(int on) {   // in panel.ini while the first 300 frames are not through: a game that died in them starts with Classic
+    g_vulkan_new = on;
+    ini_put(&g_ini, "vulkan_try", on ? "1" : NULL);
+    ini_save(&g_ini);
+}
+static void vulkan_frame(void) { if (g_vulkan_new && pfg_running() && ++g_vulkan_new > 300) vulkan_mark(0); }
+void pace_engine_swap(void) {   // no helper runs; the next one is about to start
     int want = (int)ini_num(&g_ini, "engine", -1);
     if (want >= 0 && (want == ne_placed() || engine_put(want))) { ini_put(&g_ini, "engine", NULL); ini_save(&g_ini); }
+    if (pfg_vulkan()) { vulkan_mark(1); return; }
+    if (g_vulkan_new) vulkan_mark(0);
+    int fg = (int)ini_num(&g_ini, "fg_classic", -1);   // choices_send
+    if (fg < 0) return;
+    g_fg = min(fg, 6);
+    pfg_set_generated((uint32_t)g_fg);
+    ini_put(&g_ini, "fg_classic", NULL);
+    ne_config();
+    settings_keep();
 }
 static void engine_pick(int which) {
     int runs = pfg_generator() ? (int)pfg_generator() + 1 : ne_placed(), was = engine_chosen();
@@ -251,7 +286,9 @@ static void fg_apply(int was) {
 
 // ---- All of it to a helper that has just started
 static void choices_send(void) {
-    g_fg = min(g_fg, (int)pfg_most_generated());   // Auto may be saved and an engine in place that cannot
+    int most = (int)pfg_most_generated();   // Auto may be saved and an engine in place that cannot
+    if (pfg_vulkan() && g_fg > most) { ini_put_num(&g_ini, "fg_classic", g_fg); g_fg = most; settings_keep(); }   // Classic gets it back
+    g_fg = min(g_fg, most);
     pfg_set_generated((uint32_t)g_fg);
     pfg_set_sharpness(g_sharp_pct / 100);
     pfg_set_vsync(g_vsync);
@@ -269,5 +306,6 @@ static void helper_switch(void) {
     int r = pfg_restart();
     if (r < 0) { g_log("Pace: the new helper did not start - off until the game restarts"); pace_off(); }
     if (r <= 0) return;
+    renderer_settle();
     choices_send();
 }

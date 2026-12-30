@@ -4,11 +4,11 @@ enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, 
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
        S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
-       S_LIMIT, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_BACKEND, S_DEVRESET, S_X, S_Y, S_COUNT };
+       S_LIMIT, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_BACKEND, S_RENDERER, S_DEVRESET, S_X, S_Y, S_COUNT };
 static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
 static float g_ui_x, g_ui_y, g_ui_size;
 static const struct { int id; const char *key; int *i; float *f; float start, lo, hi; } KEPT[] = {   // start: with no line in the file
-    {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_UPSCALER, "upscaler", &g_upscaler, NULL, 0, 0, 1}, {S_NONE, "generator", &g_gen, NULL, 0, 0, 1}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
+    {S_MODE, "mode", &g_mode, NULL, M_QUALITY, 0, M_ULTRA}, {S_UPSCALER, "upscaler", &g_upscaler, NULL, 0, 0, 1}, {S_NONE, "generator", &g_gen, NULL, 0, 0, 1}, {S_RENDERER, "renderer", &g_renderer, NULL, 0, 0, 1}, {S_SHARP, "sharp", NULL, &g_sharp_pct, 66, 0, 100}, {S_FG, "fg", &g_fg, NULL, 1, 0, 6},
     {S_TARGET, "target", &g_target, NULL, 0, 0, 1000}, {S_CAP, "cap", &g_cap, NULL, 0, 0, 1000}, {S_PACING, "pacing", &g_pacing, NULL, 1, 0, 1}, {S_KEEP, "autoscale", &g_keep, NULL, 0, 0, 120},
     {S_VSYNC, "vsync", &g_vsync, NULL, 0, 0, 1}, {S_MOTION, "motion", &g_motion, NULL, 0, 0, 2}, {S_CULL, "cull", &g_cull, NULL, CU_OFF, CU_OFF, CU_SHOW},
     {S_ANTILAG, "antilag", &g_antilag, NULL, 0, 0, 1}, {S_FPSC, "counter", &g_corner, NULL, 2, 0, 4}, {S_LATSHOW, "latency", &g_latshow, NULL, 0, 0, 1},
@@ -43,15 +43,16 @@ static int om_on(int id, int k) { (void)id; (void)k; return g_mo_ok && !g_mo_off
 static int s_on(int id, int k) {   // k: a choice of it, -1 the whole row
     switch (id) {
     case S_MODE: return k <= M_NATIVE || g_size_ok;
-    case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() || pfg_generation_left_out() : !k || (pfg_generation_left_out() && (k == 1 || (g_gen && k < 6))) || (unsigned)k <= pfg_most_generated() || ne_ready();
+    case S_FG: return k < 0 ? pfg_most_generated() > 0 || ne_in() || pfg_generation_left_out() : !k || (pfg_generation_left_out() && (k == 1 || (g_gen && k < 6 && !pfg_vulkan()))) || (unsigned)k <= pfg_most_generated() || ne_ready();
     case S_SCALE: return g_mode >= M_QUALITY && g_size_ok;
     case S_KEEP: return g_mode != M_OFF && g_size_ok && g_short && auto_steps() > 1;
     case S_MOTION: return g_mo_ok;
     case S_ANTILAG: return latency_ready();
-    case S_LATSHOW: return g_corner != 0;
+    case S_LATSHOW: return g_corner != 0 && !pfg_vulkan();   // it does not know it
     case S_PACING: return g_fg != 0;
     case S_UPSCALER: return upscaler_ready(k);
-    case S_ENGINE: return k < 0 || engine_file(k);
+    case S_ENGINE: return !pfg_vulkan() && (k < 0 || engine_file(k));
+    case S_RENDERER: return pfg_can_restart() && (k <= 0 || vulkan_there());
     case S_APPLY: return pfg_can_restart();
     }
     return 1;
@@ -71,6 +72,7 @@ static int s_there(const MenuItem *t, int k) {
     case S_TARGET: case S_GUARDS: return ne_can() || ne_in();
     case S_ANTILAG: return latency_own() || (intel() ? engine_file(2) : latency_ready());
     case S_KEEP: return g_size_ok;
+    case S_RENDERER: return k <= 0 || vulkan_there();
     case S_LIMIT: return g_keep != 0 && s_on(S_KEEP, -1);   // right under the slider that brings it
     }
     return 1;
@@ -81,7 +83,7 @@ static float s_get(int id) {
     if (id == S_ANTILAG && (latency_own() || intel())) return latency_own() != 0;   // not the switch's doing
     if (k >= 0) return kept_get(k);
     switch (id) {
-    case S_ENGINE: return (float)engine_chosen();
+    case S_ENGINE: return pfg_vulkan() ? 0 : (float)engine_chosen();
     case S_GUARDS: return s_get(S_GD) > 0 && s_get(S_GH) > 0 && s_get(S_GA) > 0;
     case S_DEV: return (float)menu_dev_on();
     }
@@ -113,7 +115,7 @@ static void s_set(int id, float v) {
     case S_MODE: case S_SCALE: case S_KEEP: auto_reset(); mode_apply(); break;
     case S_UPSCALER: pfg_set_upscaler((unsigned)g_upscaler); if (g_upscaler != was) g_restart = pfg_can_restart(); break;
     case S_SHARP: pfg_set_sharpness(g_sharp_pct / 100); break;
-    case S_FG: fg_apply(was); break;
+    case S_FG: ini_put(&g_ini, "fg_classic", NULL); fg_apply(was); break;   // a pick made with Vulkan counts for Classic too
     case S_ENGINE:
         if (!n && g_fg > 1) { g_fg = 1; pfg_set_generated(1); limit_send(); }   // AMD's own: 2x at most
         engine_pick(n);
@@ -134,6 +136,7 @@ static void s_set(int id, float v) {
     case S_APPLY: g_restart = pfg_can_restart(); break;
     case S_REPORT: report_click(); break;
     case S_BACKEND: backend_check(); break;
+    case S_RENDERER: renderer_send(); if (n != was) g_restart = pfg_can_restart(); break;
     case S_SHOT: g_shot_wanted = 1; g_shot_due = GetTickCount64() + 4000; break;
     }
     for (const MenuItem *t = ITEMS; t < ITEMS + g_nitems; t++) if (t->id == id && t->key) { g_log(t->get ? "F11 menu: %s %g" : "F11 menu: %s", t->key, t->get ? s_get(id) : 0); break; }
@@ -159,6 +162,7 @@ static void s_info(int id, wchar_t *o, int n) {
         else if (g_look.waits) _snwprintf(o, n, L"%.0f real fps, the graphics card is the limit: %.0f %% of the mode's size", 1000 / g_look.every, 100 * share() / mode_share());
         else _snwprintf(o, n, L"%.0f real fps, the processor is the limit: a smaller size would not help", 1000 / g_look.every);
         break;
+    case 8: _snwprintf(o, n, L"%ls", renderer_name()); break;
     case 7: _snwprintf(o, n, L"%u timeouts in %u frames", pfg_late_frames(), pfg_frames_made()); break;
     }
 }
@@ -172,25 +176,29 @@ static const wchar_t *const N_QC[] = {L"Off", L"Auto", L"Mild", L"Strong"};
 static const wchar_t *const N_HL[] = {L"Auto", L"Shown", L"Game's"};
 static const wchar_t *const N_CU[] = {L"Off", L"On", L"Verify", L"Boxes"};
 static const wchar_t *const N_FILL[] = {L"Wide", L"Thin", L"None"};
-static const wchar_t *const N_TABS[] = {L"Image", L"Motion", L"Frames", L"NoExcuse", L"Tests"};
+static const wchar_t *const N_TABS[] = {L"Image", L"Motion", L"Frames", L"NoExcuse", L"Tests", L"Renderer"};
+static const wchar_t *const N_REND[] = {L"Classic", L"Vulkan"};
 // ---- What depends on the card: texts_update writes them
 static wchar_t g_lat_label[32], g_lat_tip[120], g_up_tip[120], g_fg_tip[120], g_eng_tip[120];
 static void texts_update(void) {   // about 87 letters fit
     static int was = -1;
-    int own = (int)latency_own(), ne = ne_can(), key = own | ne << 2 | nvidia() << 3 | intel() << 4 | upscaler_ready(1) << 5 | engine_file(2) << 7 | (int)pfg_most_generated() << 9;
+    int own = (int)latency_own(), ne = ne_can(), vk = pfg_vulkan(), key = own | vk << 6 | ne << 2 | nvidia() << 3 | intel() << 4 | upscaler_ready(1) << 5 | engine_file(2) << 7 | (int)pfg_most_generated() << 9;
     if (key == was) return;
     was = key;
     _snwprintf(g_lat_label, 31, L"%hs", latency_name());
     lstrcpynW(g_lat_tip, own ? L"Less input delay. On by itself: the frame generation engine brings it."
+                         : intel() && vk ? L"Less input delay. It needs the XeSS engine, and that needs the Classic renderer."
                          : intel() ? L"Less input delay. Pick XeSS as the frame generation engine to turn it on."
                          : nvidia() ? L"NVIDIA's input delay reduction, for when the graphics card is the limit. New, untested."
                          : L"AMD's input delay reduction. Helps when the graphics card is the limit.", 120);
     lstrcpynW(g_up_tip, intel() && !upscaler_ready(1) ? L"Intel's XeSS suits this card better: run Install.bat again to add it."
                         : intel() ? L"Rebuilds the picture from the smaller one. XeSS is made for this card."
                         : L"Rebuilds the picture from the smaller one. FSR suits Radeon cards best.", 120);
-    lstrcpynW(g_fg_tip, ne ? L"Shown frames for each real one. 2x is the steadiest. More changes to NoExcuse by itself."
+    lstrcpynW(g_fg_tip, vk ? L"Shown frames for each real one. Vulkan makes 2x; more needs Classic (Dev, Renderer)."
+                        : ne ? L"Shown frames for each real one. 2x is the steadiest. More changes to NoExcuse by itself."
                         : L"Shown frames for each real one. 2x is the steadiest.", 120);
-    lstrcpynW(g_eng_tip, ne ? engine_file(2) ? L"FSR: 2x, least delay. NoExcuse: up to 6x. XeSS: 2x." : L"FSR: 2x, least delay. NoExcuse: up to 6x."
+    lstrcpynW(g_eng_tip, vk ? L"With Vulkan only FSR. NoExcuse and XeSS need the Classic renderer (Dev, Renderer)."
+                         : ne ? engine_file(2) ? L"FSR: 2x, least delay. NoExcuse: up to 6x. XeSS: 2x." : L"FSR: 2x, least delay. NoExcuse: up to 6x."
                          : intel() && engine_file(2) ? L"XeSS is made for this card. FSR: 2x on any card."
                          : L"What makes the frames between. FSR: 2x on any card.", 120);
     menu_touch();
@@ -273,17 +281,24 @@ const MenuItem ITEMS[] = {
     TOGGLE(5, "necount", L"NoExcuse counter", 0, ne_on, MENU_RESTART, L"NoExcuse's own line: multiplier, fps, GPU time." RS) S_NECNT},
     ACTION(5, "apply3", L"Restart frame generation", s_on, 0, L"Applies what is changed here, now. Pacing can be a little worse until the next game start.") S_APPLY},
     ACTION(5, "shot", L"Save FSR picture", NULL, 0, L"4 seconds after the click, so close the menu and move: the picture without the HUD (Pace\\shots\\fsr_<n>.bmp) and what FSR got in 4 frames (.raw, 320 MB).") S_SHOT},
-    ACTION(5, "renderer", L"Check the renderer", NULL, 0, g_backend_tip) S_BACKEND},
     HEAD(5, L"NOW"),
     INFO(5, L"Render", 1),
     INFO(5, L"Running", 2),
     INFO(5, L"Culling", 5),
     ACTION(5, "devreset", L"Reset Dev settings", NULL, 0, L"Everything on the Dev tabs back to its default.") S_DEVRESET},
+
+    HEAD(6, L"WHO SHOWS THE PICTURE"),
+    CHOICE(6, "renderer", L"Renderer", N_REND, 0, s_on, 0, g_rend_tip) S_RENDERER},
+    HEAD(6, L"NOW"),
+    INFO(6, L"Shown by", 8),
+    INFO(6, L"Running", 2),
+    ACTION(6, "check", L"Check the renderer", NULL, 0, g_backend_tip) S_BACKEND},
 };
 static void panel_header(wchar_t *o, int n) {
     const wchar_t *gpu = pfg_card_name();
     if (!gpu) gpu = L"";
-    if (g_fsr_on) _snwprintf(o, n, L"%ls   %u\x00d7%u \x2192 %u\x00d7%u", gpu, g_render_w, g_render_h, g_out_w, g_out_h); else _snwprintf(o, n, L"%ls   %u\x00d7%u", gpu, g_out_w, g_out_h);
+    const wchar_t *by = pfg_vulkan() ? L"   Vulkan" : L"";
+    if (g_fsr_on) _snwprintf(o, n, L"%ls   %u\x00d7%u \x2192 %u\x00d7%u%ls", gpu, g_render_w, g_render_h, g_out_w, g_out_h, by); else _snwprintf(o, n, L"%ls   %u\x00d7%u%ls", gpu, g_out_w, g_out_h, by);
 }
 static void panel_moved(float x, float y) { g_ui_x = x; g_ui_y = y; settings_keep(); }
 
@@ -319,6 +334,11 @@ static int settings_import(void) {   // 0: there are none
 static void menu_boot(void) {
     g_ini.read = g_ne.read = g_eng.known = 0;
     for (int k = 0; k < NKEPT; k++) kept_set(k, ini_num(&g_ini, KEPT[k].key, KEPT[k].start));
+    if (ini_num(&g_ini, "vulkan_try", 0)) {
+        g_log("Pace: the game ended within the first frames with Vulkan present: back to Classic");
+        g_renderer = 0;
+        ini_put(&g_ini, "vulkan_try", NULL);
+    }
     if (!g_ini.there) ini_put(&g_ini, "; Pace's settings, set in the F11 menu. Delete this file for the usual ones", NULL);
     if (!ini_line(&g_ini, "mode") && !settings_import()) ini_put(&g_ini, "setup", "1");   // nothing chosen yet: setup_first
     g_mo_small_px = g_mo_min_px;

@@ -23,6 +23,7 @@ static const wchar_t *const *ui_tabs;
 static void (*ui_header)(wchar_t *, int);
 static void (*ui_moved)(float, float);
 static double ui_game, ui_shown, ui_latency;
+static const wchar_t *ui_by;
 static wchar_t ui_keyname[24] = L"F8";
 
 // state of the panel
@@ -1130,6 +1131,7 @@ void menu_frame(ID3D11Resource *backbuffer, HWND hwnd) {
         if (ui_shown > 1.2 * ui_game) swprintf(s, 48, L"%.0f / %.0f fps", ui_game, ui_shown);
         else swprintf(s, 48, L"%.0f fps", ui_shown);
         if (ui_latency > 0) swprintf(s + wcslen(s), 48 - wcslen(s), L"  %.0f ms", ui_latency);
+        if (ui_by) swprintf(s + wcslen(s), 48 - wcslen(s), L"  %ls", ui_by);
         if (wcscmp(s, ui_fpstext) || !s_fps.srv) {
             wcscpy(ui_fpstext, s);
             make_fps(s);
@@ -1141,6 +1143,7 @@ void menu_frame(ID3D11Resource *backbuffer, HWND hwnd) {
 
 void menu_set_fps(double game, double shown) { ui_game = game; ui_shown = shown; }
 void menu_set_latency(double ms) { ui_latency = ms; }
+void menu_set_by(const wchar_t *who) { ui_by = who; }
 void menu_set_warning(const wchar_t *s) { if (s != ui_warn) { ui_warn = s; ui_dirty = 1; } }
 
 void menu_set_key(int vk, const wchar_t *name) {

@@ -77,7 +77,7 @@ static HRESULT STDMETHODCALLTYPE on_get_full(IDXGISwapChain *sc, BOOL *on, IDXGI
 }
 
 // ---- Present
-static void pace_off(void) { pfg_stop(); g_running = 2; report_save("Pace turned off"); }   // until the game restarts
+static void pace_off(void) { if (g_vulkan_new) vulkan_mark(0); pfg_stop(); g_running = 2; report_save("Pace turned off"); }   // until the game restarts
 static void frame_end(void) {   // whoever showed the frame: the next one starts
     static ULONGLONG told;
     g_frame++;
@@ -106,12 +106,14 @@ static int hand_over(ID3D11Resource *bb) {   // 0: the bridge is off now
     pfg_hand_over(bb);
     if (pfg_helper_lost()) {   // it crashed, hung or lost the graphics card
         static int lost;
-        if (++lost > 3) { g_log("Pace: the helper failed again and again - off until the game restarts"); pace_off(); }
+        if (pfg_vulkan()) g_restart = 1;   // Classic takes over
+        else if (++lost > 3) { g_log("Pace: the helper failed again and again - off until the game restarts"); pace_off(); }
         else { g_log("Pace: a new helper takes over (%d of 3)", lost); g_restart = 1; }
     }
     if (pfg_outgrown()) { g_log("Pace: %ux%u is more than the helper made room for: a new one", g_render_w, g_render_h); g_restart = 1; }
     if (g_restart && g_running == 1) helper_switch();
     if (g_running != 1) return 0;
+    vulkan_frame();
     size_frame();
     auto_scale();
     if (g_fsr_on) {   // the next frame's
@@ -187,14 +189,16 @@ static int bridge_on(IUnknown *dev, HWND window, UINT w, UINT h, DXGI_FORMAT for
     wchar_t helper[MAX_PATH];
     setup_first(window, w, h);
     room_send(0, 0);
+    renderer_send();
     if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) { report_save("Pace could not start"); return 0; }
     wp_init();
     mo_init();
     if (g_wp_ok || g_mo_ok) pfg_set_passes(mo_pass);
     g_window = window;
     g_running = 1;
+    renderer_settle();
     choices_send();   // Arma is asked for its render size once the first frame is out
-    g_log("Pace: on");
+    g_log("Pace: on, renderer: %ls", renderer_name());
     g_log("F11 menu: %s", menu_start(format) ? "ready" : "NOT available");
     return 1;
 }

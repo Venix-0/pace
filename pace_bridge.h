@@ -55,6 +55,9 @@ int pfg_frame_load(double *busy, double *after, double *wait, double *every);
 void pfg_set_upscaler(unsigned which);   // 0 FSR, 1 XeSS; from the next helper on. FSR takes over for one that cannot run
 const wchar_t *pfg_upscaler_name(void);  // the one in use
 void pfg_set_generator(unsigned which);  // 0 AMD's DLL or NoExcuse's in its place, 1 XeSS; likewise
+void pfg_set_vulkan(const wchar_t *exe); // the helper that shows with Vulkan, NULL: the usual one with Direct3D 12; from the next helper on.
+                                         // Not started or lost, the usual one takes over and stays
+int pfg_vulkan(void);                    // it is the one that runs, or is being started
 int pfg_generation_left_out(void);       // it was off when the helper started: turning it on needs a new one
 void pfg_expect_size(UINT w, UINT h);    // the largest render size the next helper makes room for, 0 the output size
 int pfg_outgrown(void);                  // the game has rendered larger than that for a while: a new helper is needed
@@ -77,4 +80,4 @@ void *pfg_if_clean(void *fn);                        // fn if its first bytes ar
 IDXGISwapChain *pfg_plain_frame(ID3D11Resource *src, HRESULT(STDMETHODCALLTYPE *create)(IDXGIFactory *, IUnknown *, DXGI_SWAP_CHAIN_DESC *, IDXGISwapChain **));
 void pfg_plain_close(void);          // with the bridge off: src in a swapchain of ours on the game's window, for the caller to present; NULL: not this frame
 
-void pace_engine_swap(void);            // the mod's: called in pfg_restart while no helper runs
+void pace_engine_swap(void);            // the mod's: called while no helper runs, before each is started

@@ -4,7 +4,7 @@
 // in between leaves the old one.
 #pragma once
 
-static const wchar_t *g_folder = L"Pace", *g_exe = L"pace_helper.exe";
+static const wchar_t *g_folder = L"Pace", *g_exe = L"pace_helper.exe", VULKAN_EXE[] = L"pace_helper_vk.exe";
 static wchar_t *mod_file(const wchar_t *name, wchar_t p[MAX_PATH]) { _snwprintf(p, MAX_PATH - 1, L"%ls\\%ls\\%ls", g_dir, g_folder, name); p[MAX_PATH - 1] = 0; return p; }
 static int have(const wchar_t *name) { wchar_t p[MAX_PATH]; return GetFileAttributesW(mod_file(name, p)) != INVALID_FILE_ATTRIBUTES; }
 static int folder_find(void) {   // 0: Pace is not installed. The second names are from before the rename

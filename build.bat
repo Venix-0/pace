@@ -52,6 +52,8 @@ if defined VK (build\run\link_test.exe all vk || (echo link_test with Vulkan FAI
 if defined VK if exist build\run\libxess.dll (build\run\link_test.exe 1 vk up=1 || (echo link_test with XeSS on Vulkan FAILED & exit /b 1))
 "%CC%" -municode -O2 -Wall -static -o build/bridge_test.exe tests/bridge_test.c pace_bridge.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\bridge_test.exe build\run || (echo bridge_test FAILED & exit /b 1)
+if defined VK (build\bridge_test.exe build\run vk || (echo bridge_test with Vulkan FAILED & exit /b 1))
 "%CC%" -municode -O2 -Wall -static -o build/memory_test.exe tests/memory_test.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\memory_test.exe build\run || (echo memory_test FAILED & exit /b 1)
+build\setup_test.exe build\run >nul || (echo setup_test with the real helpers FAILED & exit /b 1)
 echo all tests passed

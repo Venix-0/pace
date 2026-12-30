@@ -54,7 +54,7 @@ static void calls_hook(void);
 static float setup_value(int id, float otherwise);
 static wchar_t g_report_tip[200] = L"Play a minute, then click: writes Pace\\report.txt for testers. No names, no folders.";
 static int report_save(const char *why); static void report_click(void);
-static int ne_in(void); static const char *engine_name(void);
+static int ne_in(void); static const char *engine_name(void); static void settings_keep(void);
 
 #include "pace_store.h"
 #include "pace_camera.h"
@@ -73,7 +73,7 @@ static void menu_show(ID3D11Resource *bb) {   // the menu goes onto the finished
     frames++;
     if (now - since >= 500) {
         double s = (double)(now - since) / 1000;
-        if (since) { report_rate(frames / s, (all - shown) / s); menu_set_fps(frames / s, (all - shown) / s); menu_set_latency(g_latshow ? pfg_input_latency_ms() : 0); }
+        if (since) { report_rate(frames / s, (all - shown) / s); menu_set_fps(frames / s, (all - shown) / s); menu_set_latency(g_latshow ? pfg_input_latency_ms() : 0); menu_set_by(pfg_vulkan() ? L"Vulkan" : NULL); }
         since = now; frames = 0; shown = all;
     }
     menu_set_warning(g_fg == 5 ? L"Warning: 6x can significantly reduce native fps and add lots of latency." : NULL);

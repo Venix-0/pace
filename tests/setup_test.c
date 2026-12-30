@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Venix.
 // The first start's settings for a card and a screen, when they are taken, and the test report: what is in it and that no names are.
-// setup_test.exe [folder with pace_helper.exe and AMD's DLLs]: also a first start with the real helper, and one that fails.
+// setup_test.exe [folder with pace_helper.exe and AMD's DLLs]: also a first start with the real helper, and one that fails;
+// with pace_helper_vk.exe and AMD's Vulkan DLLs in it, the Renderer page's Vulkan too.
 #define pfg_refresh t_hz
 #define pfg_card_name t_card
 #define pfg_screen_rate t_rate
@@ -78,8 +79,23 @@ int main(int argc, char **argv) {
         g_restart = 0; s_set(S_FG, 1); CHECK(g_restart && g_fg == 1, "2x: restart %d, fg %d", g_restart, g_fg);
         helper_switch(); CHECK(g_running == 1 && g_fg == 1 && !g_restart && !pfg_generation_left_out() && pfg_most_generated() == 1, "2x after the restart: fg %d, most %u", g_fg, pfg_most_generated());
         s_set(S_FG, 0); CHECK(!g_restart, "off restarts the helper"); s_set(S_FG, 1); CHECK(!g_restart && g_fg == 1, "on again restarts it although it is loaded");
+        static const char *const VK[] = {"pace_helper_vk.exe", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll", "amd_fidelityfx_framegeneration_vk.dll"};
+        int vk = 0;
+        for (int i = 0; i < 4; i++) { _snwprintf(q, MAX_PATH, L"%hs\\%hs", argv[1], VK[i]); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, VK[i]); vk += CopyFileW(q, p, FALSE) != 0; }
+        if (vk == 4) {   // picked while playing, then with a damaged DLL, then at the start of the game
+            g_eng.known = 0; s_set(S_RENDERER, 1); CHECK(g_restart, "Vulkan: no restart"); helper_switch();
+            CHECK(g_running == 1 && pfg_running() && pfg_vulkan() && g_renderer == 1 && ini_num(&g_ini, "vulkan_try", 0) == 1, "Vulkan does not run: %s", said);
+            for (int i = 0; i < 310; i++) vulkan_frame();
+            report_click(); t = file_read(L"report.txt"); CHECK(t && strstr(t, "Renderer: Vulkan present (proxy)") && strstr(t, "---- pfg_helper_vk.log") && strstr(t, "not known with Vulkan present") && strstr(t, "Vulkan present yes"), "the report with Vulkan:\n%s", t ? t : "-"); free(t);
+            s_set(S_RENDERER, 0); helper_switch(); CHECK(g_running == 1 && pfg_running() && !pfg_vulkan() && !wcscmp(renderer_name(), L"DX12 present (Classic)"), "no way back to Classic");
+            _snwprintf(q, MAX_PATH, L"%ls\\Pace\\keep.dll", g_dir); mod_file(L"amd_fidelityfx_upscaler_vk.dll", p); MoveFileExW(p, q, MOVEFILE_REPLACE_EXISTING); file(p, "not a DLL");
+            s_set(S_RENDERER, 1); helper_switch(); CHECK(g_running == 1 && pfg_running() && !pfg_vulkan() && !g_renderer && !ini_num(&g_ini, "renderer", 1) && strstr(said, "back to Classic"), "a damaged DLL: running %d, renderer %d", g_running, g_renderer);
+            MoveFileExW(q, p, MOVEFILE_REPLACE_EXISTING);
+            pfg_stop(); g_running = 0; start("mode=2\r\nfg=1\r\nrenderer=1\r\n"); HWND w2 = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -8000, 0, 1920, 1080, NULL, NULL, NULL, NULL); ShowWindow(w2, SW_SHOWNOACTIVATE);
+            CHECK(bridge_on((IUnknown *)dev, w2, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && pfg_running() && pfg_vulkan() && g_renderer == 1 && strstr(said, "Pace: on, renderer: Vulkan present (proxy)"), "the game's start with Vulkan: %s", said);
+        } else puts("no Vulkan: its files are not in that folder");
         pace_off(); t = file_read(L"report.txt"); CHECK(t && strstr(t, "Pace turned off"), "no report when it turned off"); free(t);
-        DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0;
+        DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0; g_renderer = 0;
         CHECK(!bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM), "it started without AMD's DLL"); t = file_read(L"report.txt");
         CHECK(t && strstr(t, "Pace could not start") && strstr(t, "amd_fidelityfx_loader_dx12.dll"), "no report of a failed start:\n%s", t ? t : "-"); free(t);
     }

@@ -33,6 +33,7 @@ int menu_dev_on(void);
 void menu_set_fps_counter(int corner);            // 0 off
 void menu_set_fps(double real, double shown);
 void menu_set_latency(double ms);                 // 0: not shown
+void menu_set_by(const wchar_t *who);             // after them, a text that stays; NULL: nothing
 void menu_set_warning(const wchar_t *text);       // NULL: none
 void menu_raw_input(RAWINPUT *in);                // takes out what the open menu used
 void menu_di8_created(void *directinput);

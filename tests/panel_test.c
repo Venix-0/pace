@@ -6,12 +6,15 @@ static unsigned t_max(void); static unsigned t_be(void); static int t_vs(void); 
 #define pfg_generates t_pfge_
 #define pfg_can_restart t_canre_
 #define pfg_card_name t_gpu_
+#define pfg_vulkan t_vulkan_
+#define pfg_running t_running_
 #define COBJMACROS
 #include <windows.h>
 #include "../pace_core.c"
 #include <stdarg.h>
 static unsigned s_max = 6; unsigned t_fgmax_(void) { return s_max; } unsigned t_srbe_(void) { return 2; } unsigned t_pfge_(void) { return 2; }
 static int s_can = 1; int t_canre_(void) { return s_can; } static const wchar_t *s_gpu = L"AMD Radeon RX 9060 XT"; const wchar_t *t_gpu_(void) { return s_gpu; }
+static int s_vulkan; int t_vulkan_(void) { return s_vulkan; } int t_running_(void) { return 1; }
 #define unsigned_
 static int t_key; static SHORT t_akey(int vk) { return vk == t_key ? (SHORT)0x8000 : 0; }
 static HWND t_fg; static HWND WINAPI t_getfg(void) { return t_fg; }
@@ -87,7 +90,7 @@ static void cards_test(void) {
         for (int own = 1; own <= 1; own++) { pfg_set_generator((unsigned)own); CHECK(seen("antilag", -1) && !s_on(S_ANTILAG, -1) && s_get(S_ANTILAG) == 1, "%ls: engine %d's own low latency", s_gpu, own); } pfg_set_generator(0);
         for (int i = 0; i < ui_n; i++) if (ui_it[i].type == MENU_HEAD && there(&ui_it[i], -1)) { int k = i + 1; while (k < ui_n && ui_it[k].page == ui_it[i].page && ui_it[k].type != MENU_HEAD && !there(&ui_it[k], -1)) k++; CHECK(k < ui_n && ui_it[k].type != MENU_HEAD && ui_it[k].page == ui_it[i].page, "%ls: nothing under %ls", s_gpu, ui_it[i].label); }
         first_row(); set_tab(1); for (int i = 0; i < 80; i++) { press(VK_DOWN); CHECK(ui_cur == -2 || ui_item_on(&ui_it[ui_cur], -1), "%ls: the keys reach a hidden row", s_gpu); }
-        set_cur(-2); for (int i = 0; i < 6; i++) { press(VK_RIGHT); CHECK(tab_there(ui_tab), "%ls: an empty tab", s_gpu); } CHECK(ui_tab == 5, "%ls: the last tab", s_gpu); for (int i = 0; i < 6; i++) press(VK_LEFT); CHECK(ui_tab == 1, "%ls: the first tab", s_gpu);
+        set_cur(-2); for (int i = 0; i < 6; i++) { press(VK_RIGHT); CHECK(tab_there(ui_tab), "%ls: an empty tab", s_gpu); } CHECK(ui_tab == 6, "%ls: the last tab", s_gpu); for (int i = 0; i < 6; i++) press(VK_LEFT); CHECK(ui_tab == 1, "%ls: the first tab", s_gpu);
         g_upscaler = 1; g_gen = 1; CHECK(seen("upscaler", 1) && seen("engine", 2), "%ls: the saved pick is not to be seen", s_gpu); g_upscaler = g_gen = 0;
         if (all && C[c].pic) { char f[64]; g_upscaler = g_gen = x; pfg_set_generator((unsigned)g_gen); s_max = (unsigned)m; g_keep = 60; g_look = (AutoLook){22, 1, 0, 21, 0}; g_look_goal = 16.7; set_cur(row("mode")); menu_set_dev(0); ui_dirty = 1; menu_show((ID3D11Resource *)bb); sprintf(f, "build/pt/%s.ppm", C[c].pic); save(f); menu_set_dev(1); g_keep = 0; g_look = (AutoLook){0}; }
     }
@@ -97,6 +100,21 @@ static void cards_test(void) {
     for (int i = 0; i < 4; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, F[i]); DeleteFileW(p); }
     if (marker) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\fg_mfg_on.txt", g_dir); MoveFileW(q, p); }
     memset(&g_rx, 0, sizeof g_rx); g_eng.known = 0; s_gpu = was; g_gen = gen; g_upscaler = up; g_fg = fg; s_max = most; pfg_set_generator((unsigned)gen); menu_set_dev(dev_was);
+}
+// Vulkan present on a Radeon with NoExcuse installed: what it cannot do is grey, and both pages say what runs
+static void renderer_test(void) {
+    static const char *const F[] = {"pace_helper_vk.exe", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll", "amd_fidelityfx_framegeneration_vk.dll"};
+    wchar_t p[MAX_PATH], o[64]; unsigned most = s_max; int fg = g_fg;
+    g_eng.known = 0; CHECK(!seen("renderer", 1), "Vulkan is offered without its files"); s_info(8, o, 64); CHECK(!wcscmp(o, L"DX12 present (Classic)"), "shown by %ls", o);
+    for (int i = 0; i < 4; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, F[i]); fclose(_wfopen(p, L"wb")); }
+    g_eng.known = 0; menu_set_dev(1); set_tab(6); ui_dirty = 1; menu_show((ID3D11Resource *)bb); g_restart = 0; click("renderer", 1); CHECK(g_restart && g_renderer == 1, "click Vulkan: restart %d, renderer %d", g_restart, g_renderer);
+    s_vulkan = 1; s_max = 1; g_fg = 1; g_restart = 0; menu_set_fps(46, 92); menu_set_by(L"Vulkan"); set_cur(row("renderer")); ui_dirty = 1; menu_show((ID3D11Resource *)bb); save("build/pt/vulkan.ppm");
+    s_info(8, o, 64); CHECK(!wcscmp(o, L"Vulkan present (proxy)"), "shown by %ls", o); s_info(2, o, 64); CHECK(wcsstr(o, L"AMD FG"), "running %ls", o);
+    CHECK(can_pick("fg", 1) && !can_pick("fg", 2) && !can_pick("engine", 1) && !can_pick("engine", 2) && can_pick("renderer", 0) && !can_pick("tearfree", 1) && !can_pick("latency", 1), "with Vulkan more can be picked than runs");
+    set_cur(row("engine")); ui_dirty = 1; menu_show((ID3D11Resource *)bb); save("build/pt/vulkan2.ppm");
+    s_vulkan = 0; s_max = most; g_fg = fg; s_set(S_RENDERER, 0); menu_set_by(NULL); menu_set_dev(0); g_restart = 0;
+    for (int i = 0; i < 4; i++) { _snwprintf(p, MAX_PATH, L"%ls\\Pace\\%hs", g_dir, F[i]); DeleteFileW(p); }
+    g_eng.known = 0;
 }
 int main(int ac, char **av) {
     setvbuf(stdout, NULL, _IONBF, 0); if (ac > 2) { BW = atoi(av[1]); BH = atoi(av[2]); } g_log = tlog;
@@ -152,5 +170,5 @@ int main(int ac, char **av) {
     CHECK(!ne_in(), "AMD's engine: the marker is gone"); _snwprintf(p, MAX_PATH, L"%ls\\Pace\\amd_fidelityfx_framegeneration_dx12.dll", g_dir); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '2', "AMD's DLL in place (%c)", c); } s_set(S_ENGINE, 1); menu_boot(); CHECK(ne_in(), "NoExcuse back"); { FILE *f = _wfopen(p, L"rb"); int c = f ? fgetc(f) : 0; if (f) fclose(f); CHECK(c == '1', "NoExcuse's DLL in place (%c)", c); }
     { FILE *f; _snwprintf(p, MAX_PATH, L"%ls\\Pace\\panel.ini", g_dir); f = _wfopen(p, L"wb"); fprintf(f, "=\nsharp=nan\nbudget=99999999\nmip=-77\nstill=\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=3\nsize=0\n"); fclose(f); menu_boot(); CHECK(g_mo_budget >= 20 && g_mo_budget <= 600 && g_mip_extra == -2 && g_sharp_pct == g_sharp_pct, "a damaged panel.ini: %d %g %g", g_mo_budget, g_mip_extra, g_sharp_pct); }
     { LARGE_INTEGER a, b, q; QueryPerformanceFrequency(&q); menu_set_dev(1); QueryPerformanceCounter(&a); for (int i = 0; i < 20; i++) { ui_dirty = 1; menu_frame((ID3D11Resource *)bb, t_fg); } QueryPerformanceCounter(&b); printf("one redraw with Dev open: %.2f ms\n", (b.QuadPart - a.QuadPart) * 1000.0 / q.QuadPart / 20); }
-    reflex_test(); cards_test();
+    reflex_test(); cards_test(); renderer_test();
     printf(bad ? "%d FAILED\n" : "panel: all checks passed\n", bad); return bad; }

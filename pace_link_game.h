@@ -1,4 +1,4 @@
-// The game side of pace_link.h: makes the shared objects, starts pace_helper.exe, watches over it and replaces it.
+// The game side of pace_link.h: makes the shared objects, starts pace_helper.exe or pace_helper_vk.exe, watches over it and replaces it.
 // Copyright (c) 2026 Venix. Included by pace_bridge.c, which owns the pictures and calls these around each frame.
 #include "pace_link.h"
 
@@ -7,7 +7,8 @@ static const wchar_t *const LINK_FENCE[F_COUNT] = {LINK_F_SCENE, LINK_F_FINAL, L
 static ID3D11Fence *g_f[F_COUNT];
 static HANDLE g_f_h[F_COUNT], g_link_map, g_ev_scene, g_ev_final, g_ev_presented, g_helper, g_job, g_watcher, g_watch_end;
 static Link *g_link;
-static wchar_t g_prefix[48], g_command[3 * MAX_PATH];
+static wchar_t g_prefix[48], g_classic_exe[MAX_PATH], g_vulkan_exe[MAX_PATH], g_log_dir[MAX_PATH];   // g_vulkan_exe: empty when not wanted
+static int g_vulkan;           // the helper that runs or is being started is the one with Vulkan
 static volatile LONG g_lost;   // the helper ended or hung on its own; its fences are released
 
 static HANDLE link_event(const wchar_t *what, int *taken) {
@@ -110,6 +111,16 @@ static void link_end_helper(void) {   // stops the helper (if it still runs) and
     CloseHandle(g_job);
     g_helper = g_job = NULL;
 }
+static uint64_t link_idle_used; static ULONGLONG link_idle_from;
+static int link_idle(void) {   // a starting helper has done next to nothing for 5 s: it is stuck. Building shaders takes long too, but it is work
+    FILETIME a, b, k, u;
+    if (!GetProcessTimes(g_helper, &a, &b, &k, &u)) return 0;
+    uint64_t n = ((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime);   // 100 ns
+    ULONGLONG t = GetTickCount64();
+    if (n > link_idle_used + 1000000) { link_idle_used = n; link_idle_from = t; }
+    return t - link_idle_from > 5000;
+}
+static const char *link_log(void) { return g_vulkan ? "pfg_helper_vk.log" : "pfg_helper.log"; }
 static int link_run_helper(uint32_t frame) {   // up to 30 s: the first start on a new driver builds AMD's shaders
     g_link->quit = 0; g_link->state = LINK_STARTING; g_link->max_generate = 0;
     g_link->first_frame = g_link->scene_ready = g_link->final_ready = g_link->presented = frame;
@@ -121,7 +132,7 @@ static int link_run_helper(uint32_t frame) {   // up to 30 s: the first start on
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {0};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;   // it never outlives the game
     wchar_t cmd[3 * MAX_PATH];
-    lstrcpynW(cmd, g_command, 3 * MAX_PATH);   // CreateProcessW may write into it
+    if (_snwprintf(cmd, 3 * MAX_PATH, L"\"%ls\" \"%ls\" \"%ls\"", g_vulkan ? g_vulkan_exe : g_classic_exe, g_prefix, g_log_dir) <= 0) return 0;
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
         g_log("Pace: helper not started (%lu)", GetLastError());
         return 0;
@@ -133,18 +144,21 @@ static int link_run_helper(uint32_t frame) {   // up to 30 s: the first start on
     CloseHandle(pi.hThread);
     g_helper = pi.hProcess;
     ULONGLONG t0 = GetTickCount64();
-    while (g_link->state == LINK_STARTING && GetTickCount64() - t0 < 30000 && WaitForSingleObject(g_helper, 5) == WAIT_TIMEOUT) {}
+    int idle = 0;   // only asked of the one with Vulkan, which has Classic to fall back on
+    link_idle_from = t0; link_idle_used = 0;
+    while (g_link->state == LINK_STARTING && GetTickCount64() - t0 < 30000 && !idle && WaitForSingleObject(g_helper, 5) == WAIT_TIMEOUT) idle = g_vulkan && link_idle();
     unsigned ms = (unsigned)(GetTickCount64() - t0);
     if (g_link->state != LINK_READY) {
-        g_log("Pace: the helper did not get ready in %u ms (see pfg_helper.log)", ms);
+        g_log("Pace: the helper did not get ready in %u ms%s (see %s)", ms, idle ? ", it does nothing" : "", link_log());
+        if (idle) link_kill();   // it would not listen
         link_end_helper();
         return 0;
     }
     if (g_link->generate > g_link->max_generate) g_link->generate = g_link->max_generate;
     static const char *const UP[] = {"FSR", "XeSS"};
-    static const char *const GEN[] = {"AMD", "XeSS"}, INSTEAD[] = " (the chosen one cannot run, see pfg_helper.log)";
+    static const char *const GEN[] = {"AMD", "XeSS"}, INSTEAD[] = " (the chosen one cannot run)";
     unsigned most = g_link->max_generate, gen = min(g_link->generator, 1u);
-    g_log("Pace: helper ready in %u ms, upscaling by %s%s, frame generation by %s%s, up to %ux", ms, UP[min(g_link->upscaler, 1u)], g_link->upscaler != g_link->want_upscaler ? INSTEAD : "",
+    g_log("Pace: %s ready in %u ms, upscaling by %s%s, frame generation by %s%s, up to %ux", g_vulkan ? "helper with Vulkan" : "helper", ms, UP[min(g_link->upscaler, 1u)], g_link->upscaler != g_link->want_upscaler ? INSTEAD : "",
           g_link->want_generator == LINK_GEN_NONE ? "nothing, it is off" : !most ? "nothing" : most >= 6 ? "NoExcuse" : GEN[gen], g_link->want_generator != LINK_GEN_NONE && g_link->generator != g_link->want_generator ? INSTEAD : "", min(most, 5u) + 1);
     g_watcher = CreateThread(NULL, 0, link_watch, NULL, 0, NULL);
     return g_watcher != NULL;
@@ -170,7 +184,9 @@ static int link_open(const DXGI_ADAPTER_DESC *ad, DXGI_FORMAT fmt, const wchar_t
     l->window = (uint64_t)(UINT_PTR)g_game_window;
     l->vsync = 1;
     g_link = l;
-    return _snwprintf(g_command, 3 * MAX_PATH, L"\"%ls\" \"%ls\" \"%ls\"", exe, g_prefix, log_dir) > 0;
+    lstrcpynW(g_classic_exe, exe, MAX_PATH);
+    lstrcpynW(g_log_dir, log_dir, MAX_PATH);
+    return 1;
 }
 static void link_close(void) {   // everything but the pictures; the helper has ended
     for (int i = 0; i < F_COUNT; i++) {

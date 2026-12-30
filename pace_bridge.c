@@ -890,15 +890,56 @@ void pfg_stop(void) {
     if (g_ctx) ID3D11DeviceContext4_Flush(g_ctx);
     DROP(g_ctx);
     DROP(g_dev);
-    g_lost = 0;
+    g_lost = g_vulkan = 0;
 }
 static uint32_t g_want_upscaler, g_want_generator, g_want_generate;   // LINK_FSR.., LINK_GEN_AMD.., for the next helper
 static void wants_send(void) {   // frame generation that is off is not even loaded: 300 MB of video memory and its threads' time
     g_link->want_upscaler = g_want_upscaler;
-    g_link->want_generator = g_want_generate ? g_want_generator : LINK_GEN_NONE;
+    g_link->want_generator = !g_want_generate ? LINK_GEN_NONE : g_vulkan ? LINK_GEN_AMD : g_want_generator;   // Intel's needs Direct3D 12
     g_link->want_render_w = g_expect_w; g_link->want_render_h = g_expect_h;
     g_link->most_render_w = g_link->most_render_h = 0;
     g_too_big = 0;
+}
+static void window_new(void) {   // Windows refuses a second process' swapchain on a window
+    close_window(&g_child);
+    g_child = child_window();
+    g_link->window = (uint64_t)(UINT_PTR)(g_child ? g_child : g_game_window);
+}
+// ---- Which helper: pace_helper_vk.exe shows with Vulkan, pace_helper.exe with Direct3D 12 ("Classic"). Vulkan gets one try: when it
+// does not start, hangs or ends on its own, Classic takes over for good
+static void vulkan_why(char *o, DWORD n) {   // the last line of its log
+    wchar_t p[MAX_PATH];
+    char t[2048];
+    DWORD got = 0;
+    _snwprintf(p, MAX_PATH - 1, L"%ls\\pfg_helper_vk.log", g_log_dir); p[MAX_PATH - 1] = 0;
+    HANDLE f = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        if (GetFileSize(f, NULL) >= sizeof t) SetFilePointer(f, -(LONG)(sizeof t - 1), NULL, FILE_END);
+        if (!ReadFile(f, t, sizeof t - 1, &got, NULL)) got = 0;
+        CloseHandle(f);
+    }
+    while (got && (unsigned char)t[got - 1] <= ' ') got--;
+    t[got] = 0;
+    char *line = strrchr(t, '\n');
+    lstrcpynA(o, got ? line ? line + 1 : t : "it wrote no log", (int)n);
+}
+static void vulkan_off(const char *what) {
+    char why[300];
+    vulkan_why(why, sizeof why);
+    g_log("Pace: Vulkan present %s: back to Classic. The last line of pfg_helper_vk.log: %s", what, why);
+    *g_vulkan_exe = 0;
+}
+static int run_helper(uint32_t frame) {
+    for (;;) {
+        g_vulkan = *g_vulkan_exe != 0;
+        pace_engine_swap();
+        wants_send();
+        if (g_vulkan) { wchar_t p[MAX_PATH]; _snwprintf(p, MAX_PATH - 1, L"%ls\\pfg_helper_vk.log", g_log_dir); p[MAX_PATH - 1] = 0; DeleteFileW(p); }   // vulkan_why wants this try's
+        if (link_run_helper(frame)) return 1;
+        if (!g_vulkan) return 0;
+        vulkan_off("did not start");
+        window_new();   // it may have shown something already
+    }
 }
 static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir, uint32_t generate) {
     IDXGIDevice *xd = NULL;
@@ -917,9 +958,8 @@ static int start(DXGI_FORMAT format, const wchar_t *exe, const wchar_t *log_dir,
     warm_up();
     find_refresh();
     g_want_generate = generate;
-    wants_send();
     g_link->steady = (uint32_t)g_steady; g_link->vsync = (uint32_t)g_vsync; g_link->limit_us = g_limit; g_link->generate = generate;
-    return link_run_helper(0);
+    return run_helper(0);
 }
 int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UINT w, UINT h, DXGI_FORMAT back_buffer_format,
               const wchar_t *helper_exe, const wchar_t *log_dir, uint32_t generate, void (*log)(const char *fmt, ...)) {
@@ -941,16 +981,13 @@ int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UIN
 }
 int pfg_restart(void) {
     if (!g_active) return 0;
+    if (g_lost && g_vulkan) vulkan_off("failed");
     link_end_helper();
-    pace_engine_swap();
-    close_window(&g_child);
-    g_child = child_window();   // Windows refuses a second process' swapchain on a window
-    g_link->window = (uint64_t)(UINT_PTR)(g_child ? g_child : g_game_window);
+    window_new();
     forget();
     g_scene = 0;   // the old helper had it
     g_first = g_writable = 1;
-    wants_send();
-    if (link_run_helper(g_frame)) return 1;
+    if (run_helper(g_frame)) return 1;
     pfg_stop();
     return -1;
 }
@@ -1014,10 +1051,12 @@ const wchar_t *pfg_upscaler_name(void) {
     return pfg_running() ? N[min(g_link->upscaler, 1u)] : L"-";
 }
 void pfg_set_generator(unsigned which) { g_want_generator = which; }
+void pfg_set_vulkan(const wchar_t *exe) { lstrcpynW(g_vulkan_exe, exe ? exe : L"", MAX_PATH); }
+int pfg_vulkan(void) { return g_vulkan; }
 int pfg_generation_left_out(void) { return pfg_running() && g_link->want_generator == LINK_GEN_NONE; }
 void pfg_expect_size(UINT w, UINT h) { g_expect_w = w; g_expect_h = h; }
 int pfg_outgrown(void) { return g_too_big >= 60; }
-unsigned pfg_generator(void) { return pfg_running() && !pfg_generation_left_out() ? min(g_link->generator, 1u) : g_want_generator; }
+unsigned pfg_generator(void) { return pfg_running() && !pfg_generation_left_out() ? min(g_link->generator, 1u) : g_vulkan ? 0 : g_want_generator; }
 unsigned pfg_upscales(void) { return pfg_running() ? 2 : 0; }
 unsigned pfg_generates(void) { return pfg_running() && (g_link->max_generate || pfg_generation_left_out()) ? 2 : 0; }
 unsigned pfg_frames_made(void) { return g_frame; }
