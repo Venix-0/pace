@@ -414,7 +414,8 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 1. Install [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (UCRT, x86_64) and put its `bin` folder on PATH.
 2. Get AMD's [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) and set `FFX` to its `Kits\FidelityFX` folder.
 3. Get Intel's [XeSS SDK](https://github.com/intel/xess) 3.0 and set `XESS` to its `inc` folder.
-4. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair.
+4. For the Vulkan helper (optional), get Khronos' [Vulkan headers](https://github.com/KhronosGroup/Vulkan-Headers) and set `VULKAN` to their `include` folder.
+5. Run `build.bat`. It makes `build\dinput8.dll` and `build\pace_helper.exe`, which only work as a pair, and `build\pace_helper_vk.exe`.
 
 `build.bat test` also runs the main tests. The ones that need a graphics card use AMD's DLLs from `build\run` and are skipped if those are missing.
 
@@ -437,6 +438,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_setup.h`, `pace_report.h` | first start, test report |
 | `pace_shot.h` | *Save FSR picture* |
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
+| `helper\pace_vulkan.h`, `helper\pace_vulkan_screen.h` | the same program with Vulkan: device and pictures, swapchain and presenting |
 | `helper\pace_xess.h`, `helper\pace_xefg.h` | XeSS upscaling and frame generation |
 | `installer\` | install and uninstall scripts |
 | `tests\` | tests for each part, with what they check at the top of each file |

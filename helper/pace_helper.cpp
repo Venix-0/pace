@@ -18,15 +18,32 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#ifdef PACE_VULKAN                         /* pace_helper_vk.exe: the same helper, but Vulkan makes and presents the pictures */
+#include <initializer_list>
+#include <vector>
+#define VK_USE_PLATFORM_WIN32_KHR
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+#include "api/include/vk/ffx_api_vk.h"
+#include "framegeneration/include/vk/ffx_api_framegeneration_vk.h"
+#else
 #include "api/include/dx12/ffx_api_dx12.h"
+#include "framegeneration/include/dx12/ffx_api_framegeneration_dx12.h"
+#endif
 #include "api/include/ffx_api_loader.h"
 #include "upscalers/include/ffx_upscale.h"
 #include "framegeneration/include/ffx_framegeneration.h"
-#include "framegeneration/include/dx12/ffx_api_framegeneration_dx12.h"
 #include "../pace_link.h"
 
 static const uint32_t SLOTS = 3;           /* command allocators per thread; the game is at most one frame ahead */
 static const int MAX_CUT_LINES = 20;
+#ifdef PACE_VULKAN                         /* files of its own, so that a helper that takes over does not write over what went wrong */
+static const wchar_t LOG_NAME[] = L"\\pfg_helper_vk.log";
+#define AMD_LOADER "amd_fidelityfx_loader_vk.dll"
+#else
+#define LOG_NAME L"\\pfg_helper.log"
+#define AMD_LOADER "amd_fidelityfx_loader_dx12.dll"
+#endif
 static const int64_t TICK_MS = 500, HANG_TICKS = 10, LOG_TICKS = 60;
 
 /* ------------------------------------------------------------------ shared state */
@@ -36,23 +53,44 @@ static HANDLE log_file = INVALID_HANDLE_VALUE, game, stop_event, ev_scene, ev_fi
 static ID3D12Device *device;
 static IDXGIAdapter3 *card;                /* may be missing */
 static ID3D12Fence *f_scene, *f_final, *f_upscaled, *f_read;
-static ID3D12Resource *t_final, *t_scene, *t_depth, *t_motion, *t_reactive, *t_up[2], *t_hudless[2];
+static ID3D12Resource *t_final, *t_scene, *t_depth, *t_motion, *t_reactive, *t_up[2];
+#ifndef PACE_VULKAN
+static ID3D12Resource *t_hudless[2];
+#endif
 static FfxApiResource r_scene, r_depth, r_motion, r_reactive, r_up[2], r_hudless[2];
+#ifdef PACE_VULKAN
+static VkSwapchainKHR chain;
+#else
 static IDXGISwapChain4 *swapchain;
 static ID3D12Resource *back[2];
+#endif
 static ffxFunctions ffx;
 static ffxContext upscaler, generator, fg_swapchain;
 static uint32_t out_w, out_h, max_w, max_h, max_generate, first_frame, shown_before;   /* shown_before: by earlier helpers */
+#ifndef PACE_VULKAN
 static bool noexcuse;
+#endif
 static int64_t qpc_freq;
 
 struct Slot {
+#ifdef PACE_VULKAN
+    VkCommandBuffer list;
+    VkSemaphore got;                       /* the swapchain's picture may be drawn into */
+    bool timed;                            /* its timestamps were written */
+#else
     ID3D12CommandAllocator *allocator;
+#endif
     uint64_t value;                        /* the fence value that frees it */
 };
 struct Worker {                            /* one frame thread and its queue */
+#ifdef PACE_VULKAN
+    VkQueue queue;
+    VkCommandPool pool;
+    VkCommandBuffer list;                  /* the current slot's */
+#else
     ID3D12CommandQueue *queue;
     ID3D12GraphicsCommandList *list;
+#endif
     Slot slot[SLOTS];
     HANDLE fence_event, thread;
     std::atomic<uint32_t> begun;           /* frame + 1 it works on */
@@ -60,9 +98,13 @@ struct Worker {                            /* one frame thread and its queue */
     std::atomic<uint64_t> frames, resets, failures;
 } static up, pr;                           /* upscaling, presenting */
 
+#ifdef PACE_VULKAN
+static uint64_t up_times[2 * SLOTS];
+#else
 static ID3D12QueryHeap *up_queries;
 static ID3D12Resource *up_readback;
 static uint64_t *up_times;                 /* up_readback, mapped: two timestamps per slot */
+#endif
 static uint64_t up_ts_freq;
 static std::atomic<uint64_t> up_gpu_us_sum, up_gpu_count, present_us_sum, latency_us_sum, latency_count;
 static std::atomic<uint64_t> fg_reset_id;
@@ -310,6 +352,7 @@ static Camera look(History &h, uint32_t n, const LinkFrame &f, int64_t now)
 }
 
 /* A camera as matrices, clip = M x column, and their inverses. */
+#ifndef PACE_VULKAN                       /* for Intel's frame generation */
 static void projection_matrix(const Lens &c, double *to_clip, double *from_clip)   /* view space: x right, y up, z forward */
 {
     double a = c.far_z / (c.far_z - c.near_z), b = -c.near_z * a;
@@ -329,6 +372,7 @@ static void view_matrix(const Lens &c, double *to_view, double *to_world)
     }
     to_view[15] = to_world[15] = 1;
 }
+#endif
 
 static bool size_ok(const LinkFrame &f)
 {
@@ -336,6 +380,10 @@ static bool size_ok(const LinkFrame &f)
 }
 
 static float sane_jitter(float j) { return std::isfinite(j) && fabsf(j) <= 2 ? j : 0; }
+#ifdef PACE_VULKAN
+static std::wstring prefix, folder;
+#include "pace_vulkan.h"
+#endif
 
 /* The next frame to work on, taken from a counter of the game. A counter that jumps or goes back is garbage. */
 static bool next_frame(uint32_t &next, uint32_t ready, History &h, bool presenting)
@@ -347,7 +395,11 @@ static bool next_frame(uint32_t &next, uint32_t ready, History &h, bool presenti
         if (presenting && lines++ < 5) say("the frame count jumped from %u to %u", next, ready);
         next = ready - 1;
         /* the skipped ones count as done: the game's GPU may be waiting for them, and frame next for the game's GPU */
+#ifdef PACE_VULKAN
+        submit(presenting ? pr : up, VK_NULL_HANDLE, {}, {{presenting ? v_read : v_upscaled, next}}, "signal for skipped frames");
+#else
         must((presenting ? pr : up).queue->Signal(presenting ? f_read : f_upscaled, next), "queue Signal for skipped frames");
+#endif
         h.valid = false;
     }
     return true;
@@ -355,6 +407,7 @@ static bool next_frame(uint32_t &next, uint32_t ready, History &h, bool presenti
 
 /* ------------------------------------------------------------------ upscaling */
 
+#ifndef PACE_VULKAN
 static void barrier(ID3D12GraphicsCommandList *list, ID3D12Resource *r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
     D3D12_RESOURCE_BARRIER b = {};
@@ -374,8 +427,9 @@ static Slot *begin_list(Worker &w, uint32_t n, ID3D12Fence *fence)
 
 static std::wstring prefix, folder;
 #include "pace_xess.h"
-#include "pace_pacing.h"
 #include "pace_xefg.h"
+#endif
+#include "pace_pacing.h"
 
 static void open_fsr();
 
@@ -430,16 +484,24 @@ static bool upscale(uint32_t n, const LinkFrame &f, History &h)
         gpu_since = now;
     }
 
+#ifndef PACE_VULKAN
     ID3D12Resource *out = t_up[n & 1];
+#endif
     bool ok = size_ok(f);
     if (ok) {
         Camera cam = look(h, n, f, now);
+#ifdef PACE_VULKAN
+        begin_upscaling(i, n);
+        ok = xess ? xess_upscale(up.list, f, cam, v_t_up[n & 1]) : fsr_upscale(f, cam, n);
+        end_upscaling(i, n);
+#else
         up.list->EndQuery(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i);
         barrier(up.list, out, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         ok = xess ? xess_upscale(up.list, f, cam, out) : fsr_upscale(f, cam, n);
         barrier(up.list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
         up.list->EndQuery(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i + 1);
         up.list->ResolveQueryData(up_queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i, 2, up_readback, 16 * i);
+#endif
         if (ok) refused = 0;
         else if (++refused == 1) say("frame %u: the upscaler refused it", n);
         if (cam.reset) up.resets++;
@@ -448,6 +510,13 @@ static bool upscale(uint32_t n, const LinkFrame &f, History &h)
         if (lines++ < 5) say("frame %u: bad render size %ux%u, not upscaled", n, f.render_w, f.render_h);
         h.valid = false;
     }
+#ifdef PACE_VULKAN
+    VkResult closed = vkEndCommandBuffer(up.list);
+    if (ok) must_vk(closed, "upscaling command buffer");
+    else { up.failures++; h.valid = false; }
+    /* frame n - 2 was the last to use this output; only frames of this helper ever signal F_READ */
+    submit(up, ok ? up.list : VK_NULL_HANDLE, {{v_scene, (uint64_t)n + 1}, {n - first_frame >= 2 ? v_read : VK_NULL_HANDLE, (uint64_t)n - 1}}, {{v_upscaled, (uint64_t)n + 1}}, "submit the upscaling");
+#else
     HRESULT closed = up.list->Close();
     if (ok) must(closed, "upscaling command list Close");
     else { up.failures++; h.valid = false; }
@@ -460,6 +529,7 @@ static bool upscale(uint32_t n, const LinkFrame &f, History &h)
         up.queue->ExecuteCommandLists(1, lists);
     }
     must(up.queue->Signal(f_upscaled, (uint64_t)n + 1), "queue Signal UPSCALED");
+#endif
     s->value = (uint64_t)n + 1;
     if (refused >= 10 && !xess) die(LINK_FAILED, "the upscaler refused 10 frames in a row");
     if (refused >= 10) {
@@ -503,7 +573,11 @@ static bool configure_generation(bool on, uint64_t id, const FfxApiResource &hud
 {
     ffxConfigureDescFrameGeneration c = {};
     c.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
+#ifdef PACE_VULKAN
+    c.swapChain = (void *)chain;
+#else
     c.swapChain = swapchain;
+#endif
     c.frameGenerationCallback = generate_frames;
     c.frameGenerationEnabled = on;
     c.HUDLessColor = hudless;
@@ -512,7 +586,7 @@ static bool configure_generation(bool on, uint64_t id, const FfxApiResource &hud
     return ffx.Configure(&generator, &c.header) == FFX_API_RETURN_OK;
 }
 
-static bool prepare_generation(ID3D12GraphicsCommandList *list, uint64_t id, const LinkFrame &f, const Camera &cam)
+static bool prepare_generation(decltype(Worker::list) list, uint64_t id, const LinkFrame &f, const Camera &cam)
 {
     ffxDispatchDescFrameGenerationPrepareV2 d = {};
     d.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2;
@@ -556,6 +630,7 @@ static Settings read_settings()
     return s;
 }
 
+#ifndef PACE_VULKAN
 /* The present counters of these swapchains are those of the real one. Seen on AMD's and NoExcuse's: with generation on, Present
    returns when the pictures of the frame before are out, its own follow; with it off its own is out too. Intel's says how many
    it will show, so its count is kept here. */
@@ -600,6 +675,8 @@ static void count_shown(bool on, uint32_t pictures, int64_t now, int64_t input)
     }
 }
 
+#endif
+
 static double steady_ms_sum;
 
 static void count_steps(int64_t shown, double held)
@@ -619,6 +696,9 @@ static void count_steps(int64_t shown, double held)
     sum = n = 0;
 }
 
+#ifdef PACE_VULKAN
+static bool present(uint32_t n, const LinkFrame &f, History &h);
+#else
 static bool present(uint32_t n, const LinkFrame &f, History &h)
 {
     static SteadyPace steady;
@@ -691,6 +771,8 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     return true;
 }
 
+#endif
+
 static DWORD WINAPI final_thread(void *)
 {
     uint32_t next = first_frame;
@@ -747,6 +829,7 @@ static void check_texture(ID3D12Resource *t, DXGI_FORMAT format, const char *wha
         die(LINK_FAILED, "texture %s: format %d, %llux%u", what, d.Format, (unsigned long long)d.Width, d.Height);
 }
 
+#ifndef PACE_VULKAN
 static void make_worker(Worker &w, D3D12_COMMAND_QUEUE_PRIORITY priority)
 {
     D3D12_COMMAND_QUEUE_DESC q = {D3D12_COMMAND_LIST_TYPE_DIRECT, priority, D3D12_COMMAND_QUEUE_FLAG_NONE, 0};
@@ -758,6 +841,7 @@ static void make_worker(Worker &w, D3D12_COMMAND_QUEUE_PRIORITY priority)
     w.fence_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     must_win(w.fence_event, "CreateEvent");
 }
+#endif
 
 static void open_link(const wchar_t *log_folder)
 {
@@ -768,7 +852,7 @@ static void open_link(const wchar_t *log_folder)
         map_error = GetLastError();
     }
     first_frame = link_ ? link_->first_frame : 0;
-    log_file = CreateFileW((std::wstring(log_folder) + L"\\pfg_helper.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    log_file = CreateFileW((std::wstring(log_folder) + LOG_NAME).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, link_ && !first_frame ? CREATE_ALWAYS : OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (!link_) die(LINK_FAILED, "open the link: error %lu", map_error);
     ev_presented = open_event(LINK_EV_PRESENTED, "open the presented event");
@@ -827,20 +911,22 @@ static void open_textures()
         max_w = std::min(max_w, (uint32_t)d.Width);
         max_h = std::min(max_h, d.Height);
     }
+#ifndef PACE_VULKAN
     r_scene = ffxApiGetResourceDX12(t_scene);
     r_depth = ffxApiGetResourceDX12(t_depth);
     r_motion = ffxApiGetResourceDX12(t_motion);
     r_reactive = ffxApiGetResourceDX12(t_reactive);
     for (int i = 0; i < 2; i++) r_up[i] = ffxApiGetResourceDX12(t_up[i], FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+#endif
 }
 
 static void amd_dlls()
 {
-    HMODULE dll = LoadLibraryExW((folder + L"amd_fidelityfx_loader_dx12.dll").c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-    must_win(dll, "load amd_fidelityfx_loader_dx12.dll");
+    HMODULE dll = LoadLibraryExW((folder + L"" AMD_LOADER).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    must_win(dll, "load " AMD_LOADER);
     ffxLoadFunctions(&ffx, dll);
     if (!ffx.CreateContext || !ffx.DestroyContext || !ffx.Configure || !ffx.Query || !ffx.Dispatch)
-        die(LINK_FAILED, "amd_fidelityfx_loader_dx12.dll lacks functions");
+        die(LINK_FAILED, AMD_LOADER " lacks functions");
 }
 
 static void say_version(ffxContext *context, const char *what)
@@ -850,7 +936,13 @@ static void say_version(ffxContext *context, const char *what)
     if (ffx.Query(context, &v.header) == FFX_API_RETURN_OK && v.versionName) say("%s: version %s", what, v.versionName);
 }
 
+#ifdef PACE_VULKAN
+static ffxCreateBackendVKDesc backend;
+static void *const ffx_device = &vk_context;
+#else
 static ffxCreateBackendDX12Desc backend;
+#define ffx_device device
+#endif
 
 /* The largest render size to ask AMD's DLLs for. Their versions 4 take the same memory whatever it is, 3.1 keeps its pictures at this
    size. Upscaling is 4.1 on the RX 6000 series and later (its INT8 model before the 9000 series, AMD's DLL chooses), frame
@@ -862,7 +954,7 @@ static FfxApiDimensions2D render_room(uint64_t create)
     ffxQueryDescGetVersions q = {};
     q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
     q.createDescType = create;
-    q.device = device;
+    q.device = ffx_device;
     q.outputCount = &n;
     q.versionIds = ids;
     q.versionNames = names;
@@ -903,6 +995,13 @@ static void open_upscaler()
     if (!xess) open_fsr();
     store(link_->upscaler, xess ? LINK_XESS : LINK_FSR);
 
+#ifdef PACE_VULKAN
+    VkQueryPoolCreateInfo q = {};
+    q.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    q.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    q.queryCount = 2 * SLOTS;
+    must_vk(vkCreateQueryPool(vk, &q, nullptr, &up_pool), "vkCreateQueryPool");
+#else
     D3D12_QUERY_HEAP_DESC q = {D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 * SLOTS, 0};
     must(device->CreateQueryHeap(&q, IID_PPV_ARGS(&up_queries)), "CreateQueryHeap");
     must(up.queue->GetTimestampFrequency(&up_ts_freq), "GetTimestampFrequency");
@@ -910,8 +1009,12 @@ static void open_upscaler()
     D3D12_RESOURCE_DESC b = {D3D12_RESOURCE_DIMENSION_BUFFER, 0, 16 * SLOTS, 1, 1, 1, DXGI_FORMAT_UNKNOWN, {1, 0}, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE};
     must(device->CreateCommittedResource(&readback, D3D12_HEAP_FLAG_NONE, &b, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&up_readback)), "create the timestamp buffer");
     must(up_readback->Map(0, nullptr, (void **)&up_times), "map the timestamp buffer");
+#endif
 }
 
+#ifdef PACE_VULKAN
+#include "pace_vulkan_screen.h"
+#else
 static bool is_noexcuse()
 {
     std::wstring path = folder + L"amd_fidelityfx_framegeneration_dx12.dll";
@@ -1020,6 +1123,8 @@ static void make_buffers()
     }
 }
 
+#endif
+
 static void raise_priority()
 {
     SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
@@ -1086,11 +1191,15 @@ static DWORD WINAPI end_in_time(void *)
 
 static bool gpu_idle(Worker &w)
 {
+#ifdef PACE_VULKAN
+    return vkQueueWaitIdle(w.queue) == VK_SUCCESS;
+#else
     ID3D12Fence *fence;
     if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) return false;
     bool idle = SUCCEEDED(w.queue->Signal(fence, 1)) && SUCCEEDED(fence->SetEventOnCompletion(1, nullptr));   /* no event: it waits here, end_in_time bounds it */
     fence->Release();
     return idle;
+#endif
 }
 
 static void shut_down(bool game_gone)
@@ -1103,13 +1212,21 @@ static void shut_down(bool game_gone)
     HANDLE threads[] = {up.thread, pr.thread};
     WaitForMultipleObjects(2, threads, TRUE, 1500);
     if (generator) configure_generation(false, 0, {});
+#ifdef PACE_VULKAN
+    presents_done();
+#else
     if (fg_swapchain) {
         ffxDispatchDescFrameGenerationSwapChainWaitForPresentsDX12 w = {{FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_WAIT_FOR_PRESENTS_DX12, nullptr}};
         ffx.Dispatch(&fg_swapchain, &w.header);
     }
+#endif
     bool idle = gpu_idle(up) && gpu_idle(pr);
     release_game();
     if (idle) {
+#ifdef PACE_VULKAN
+        close_vulkan();
+        IUnknown *rest[] = {t_final, t_scene, t_depth, t_motion, t_reactive, t_up[0], t_up[1], f_scene, f_final, f_upscaled, f_read};
+#else
         if (xefg) {   /* it may still present */
             for (ID3D12Resource *&b : back) { b->Release(); b = nullptr; }
             swapchain->Release();
@@ -1130,6 +1247,7 @@ static void shut_down(bool game_gone)
         }
         IUnknown *rest[] = {up_queries, up_readback, t_hudless[0], t_hudless[1], t_final, t_scene, t_depth, t_motion, t_reactive,
                             t_up[0], t_up[1], f_scene, f_final, f_upscaled, f_read};
+#endif
         for (IUnknown *u : rest) if (u) u->Release();
         ULONG left = device->Release();
         if (left) say("the device still has %lu references", left);
@@ -1181,6 +1299,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     folder.resize(GetModuleFileNameW(nullptr, &folder[0], 32768));
     folder.resize(folder.rfind(L'\\') + 1);
 
+#ifdef PACE_VULKAN
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   /* or a scaled screen's window has the wrong size here */
+#endif
     open_link(argv[2]);
     raise_priority();
     must_win(stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr), "CreateEvent");
@@ -1188,9 +1309,18 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     step("device");
     open_textures();
     step("shared textures");
+#ifdef PACE_VULKAN
+    open_vulkan();
+    import_all();
+    step("Vulkan");
+    make_worker(up, Q_UPSCALE);
+    make_worker(pr, Q_PRESENT);
+    backend = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK, nullptr}, vk_context};
+#else
     make_worker(up, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
     make_worker(pr, D3D12_COMMAND_QUEUE_PRIORITY_NORMAL);
     backend = {{FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12, nullptr}, device};
+#endif
     amd_dlls();
     step("AMD's DLLs");
     open_upscaler();

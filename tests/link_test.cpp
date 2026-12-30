@@ -1,7 +1,8 @@
 /* Plays the game's side of pace_link.h with Direct3D 11 and checks what pace_helper.exe makes of it.
    Copyright (c) 2026 Venix
 
-   link_test <scenario 1..7 | all> [width height] [options]     exit code 0: all checks passed
+   link_test <scenario 1..9 | all> [width height] [options]     exit code 0: all checks passed
+     vk: pace_helper_vk.exe instead, without scenario 3 (NoExcuse has no Vulkan version)
      up=<0|1> fg=<0|1>: the upscaler and the frame generation to ask for, got=, fgot=: what must run, if another; aside: the window off the screen
      7, not in all: the generated pictures themselves; for a helper built with -DPACE_TEST_GENERATED, with fg=1
      measure options: gen=<0..6> vsync=<0|1> limit=<us> fps=<n> burn=<threads> load=<shader loops> secs=<n> scale=<render size in %> noexcuse */
@@ -21,7 +22,7 @@
 #include "../pace_link.h"
 
 static int width = 1280, height = 720, failed_checks;
-static int want, expect = -1, want_fg, expect_fg = -1, aside;
+static int want, expect = -1, want_fg, expect_fg = -1, aside, vk;
 static std::wstring folder;
 static int64_t freq;
 
@@ -252,7 +253,7 @@ static bool start_helper()
     l.first_frame = g.first = g.n;
     l.quit = 0;
     l.state = LINK_STARTING;
-    std::wstring exe = folder + L"pace_helper.exe", cmd = L"\"" + exe + L"\" \"" + g.prefix + L"\" \"" + folder.substr(0, folder.size() - 1) + L"\"";
+    std::wstring exe = folder + (vk ? L"pace_helper_vk.exe" : L"pace_helper.exe"), cmd = L"\"" + exe + L"\" \"" + g.prefix + L"\" \"" + folder.substr(0, folder.size() - 1) + L"\"";
     STARTUPINFOW si = {};
     si.cb = sizeof si;
     if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, L"C:\\", &si, &g.helper)) return false;
@@ -448,7 +449,7 @@ static Pose path(double t) { return {sin(t * .4) * 3, 2 + .4 * sin(t * .7), t * 
 static std::string read_log()
 {
     std::string s;
-    FILE *f = _wfopen((folder + L"pfg_helper.log").c_str(), L"rb");
+    FILE *f = _wfopen((folder + (vk ? L"pfg_helper_vk.log" : L"pfg_helper.log")).c_str(), L"rb");
     if (!f) return s;
     char b[4096];
     size_t n;
@@ -593,7 +594,8 @@ static void scenario2()
     set(0, 0, 0);
     ok &= run(50, width, height, LINK_UPSCALE, &shown);
     check(ok && shown >= 50 && shown <= 52, "generate 0 again: pictures shown for 50 frames", shown);
-    check(g.link->latency_us > 1000 && g.link->latency_us < 60000, "latency, ms", g.link->latency_us / 1000.0);
+    if (vk) check(!g.link->latency_us, "latency: not known with Vulkan");
+    else check(g.link->latency_us > 1000 && g.link->latency_us < 60000, "latency, ms", g.link->latency_us / 1000.0);
     check(g.link->upscale_gpu_us > 20 && g.link->upscale_gpu_us < 20000, "upscaler GPU time, ms", g.link->upscale_gpu_us / 1000.0);
     check(stop_helper(), "helper ends with 0");
     std::string log = read_log();
@@ -752,7 +754,7 @@ static void scenario5()
     /* the game killed: this program again, as a game of its own */
     wchar_t self[1024];
     GetModuleFileNameW(nullptr, self, 1024);
-    std::wstring cmd = L"\"" + std::wstring(self) + L"\" victim";
+    std::wstring cmd = L"\"" + std::wstring(self) + L"\" victim" + (vk ? L" vk" : L"");
     SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
     HANDLE rd, wr;
     CreatePipe(&rd, &wr, &sa, 0);
@@ -917,6 +919,67 @@ static void scenario7()
     check(stop_helper(), "helper ends with 0");
 }
 
+/* V-Sync and frame generation switched while the game runs: with Vulkan every change of V-Sync is another swapchain. */
+static void scenario8(const char *steps)
+{
+    printf("8: V-Sync switched, %s\n", steps);
+    if (!start_helper()) { check(false, "helper starts"); return; }
+    for (const char *c = steps; *c; c++) {   /* each: 0 neither, 1 generation, 2 V-Sync, 3 both */
+        int k = *c - '0';
+        uint32_t shown = 0;
+        set(k & 1, k >> 1, 0);
+        bool ok = run(10, width, height, LINK_UPSCALE) && run(40, width, height, LINK_UPSCALE, &shown);
+        char what[80];
+        snprintf(what, sizeof what, "generate %d, V-Sync %d: pictures shown for 40 frames", k & 1, k >> 1);
+        check(ok && shown >= (k & 1 ? 76u : 38u) && shown <= (k & 1 ? 82u : 42u), what, shown);
+        if (!ok) return;
+    }
+    check(stop_helper(), "helper ends with 0");
+    check(read_log().find(" 0 failures") != std::string::npos, "no failures in the log");
+}
+
+/* Other programs' windows come and go while pictures are generated. AMD's swapchain for Vulkan stopped for good here. */
+static HANDLE another_game()
+{
+    wchar_t self[1024];
+    GetModuleFileNameW(nullptr, self, 1024);
+    std::wstring cmd = L"\"" + std::wstring(self) + L"\" passer" + (vk ? L" vk" : L"");
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;     /* none: what it says is not of interest */
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(self, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return nullptr;
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+static int passer()
+{
+    make_game();
+    if (!start_helper()) return 1;
+    set(1, 0, 0);
+    return run(50, width, height, LINK_UPSCALE) && stop_helper() ? 0 : 1;
+}
+
+static void scenario9()
+{
+    printf("9: other windows come and go\n");
+    if (!start_helper()) { check(false, "helper starts"); return; }
+    set(1, 0, 0);
+    bool ok = true, others = true;
+    for (int i = 0; i < 8 && ok; i++) {
+        HANDLE other = another_game();
+        while (ok && WaitForSingleObject(other, 0) == WAIT_TIMEOUT) ok = run(20, width / 2, height / 2, LINK_UPSCALE, nullptr, 1000);
+        DWORD code = 1;
+        GetExitCodeProcess(other, &code);
+        others &= !ok || !code;
+        CloseHandle(other);
+    }
+    check(ok, "frames run, up to frame", g.n);
+    check(others, "the others' frames too");
+    check(stop_helper(), "helper ends with 0");
+}
+
 int main(int argc, char **argv)
 {
     wchar_t path_[1024];
@@ -924,7 +987,6 @@ int main(int argc, char **argv)
     folder = path_;
     folder.resize(folder.rfind(L'\\') + 1);
     std::string what = argc > 1 ? argv[1] : "all";
-    if (what == "victim") return victim();
     Options o;
     int numbers = 0;
     for (int i = 2; i < argc; i++) {
@@ -934,19 +996,24 @@ int main(int argc, char **argv)
         if (k == "gen") o.gen = (int)v; else if (k == "vsync") o.vsync = (int)v; else if (k == "limit") o.limit = (int)v;
         else if (k == "burn") o.burn = (int)v; else if (k == "load") o.load = (int)v; else if (k == "secs") o.secs = (int)v;
         else if (k == "scale") o.scale = (int)v; else if (k == "fps") o.fps = v; else if (k == "noexcuse") o.nx = true;
-        else if (k == "up") want = (int)v; else if (k == "got") expect = (int)v; else if (k == "aside") aside = 1;
+        else if (k == "up") want = (int)v; else if (k == "got") expect = (int)v; else if (k == "aside") aside = 1; else if (k == "vk") vk = 1;
         else if (k == "fg") want_fg = (int)v; else if (k == "fgot") expect_fg = (int)v;
         else if (atoi(argv[i]) > 0) (numbers++ ? height : width) = atoi(argv[i]);
         else { printf("unknown option %s\n", argv[i]); return 2; }
     }
+    if (what == "victim") return victim();
+    if (what == "passer") return passer();
     make_game();
     if (what == "1" || what == "all") scenario1();
     if (what == "2" || what == "all") scenario2();
-    if (what == "3" || what == "all") scenario3();
+    if (what == "3" || (what == "all" && !vk)) scenario3();
     if (what == "4" || what == "all") scenario4();
     if (what == "5" || what == "all") scenario5();
     if (what == "6" || what == "all") scenario6(o);
     if (what == "7") scenario7();
+    if (what == "8" || what == "all") scenario8("0202313120312");
+    if (what == "9" || what == "all") scenario9();
+    if (what[0] == '8' && what[1] == ':') scenario8(what.c_str() + 2);
     printf(failed_checks ? "%d checks FAILED\n" : "all checks passed\n", failed_checks);
     return failed_checks ? 1 : 0;
 }
