@@ -1,0 +1,31 @@
+[h1]Pace[/h1]
+FSR and Intel XeSS upscaling and 2x frame generation for Arma 3, with a menu on F11.
+
+[h2]Start[/h2]
+[olist]
+[*]Tick Pace in the Arma 3 Launcher, [b]turn BattlEye off[/b] and press Play.
+[*]The first time, Pace asks to add one small file to Arma's folder. Say Yes: the game restarts once. On a Radeon it also offers NoExcuse-FG.
+[*]Press F11 in the game.
+[/olist]
+Untick it to turn it off. [b]To play with BattlEye on, also delete dinput8.dll from Arma's folder[/b]: BattlEye blocks files it does not know, and the game may not start. Pace asks again the next time it is ticked. Steam updates it. To remove it, run Uninstall.bat in its folder, then unsubscribe.
+
+[h2]What it does to your PC[/h2]
+[list]
+[*]It adds dinput8.dll and a folder "Pace" (about 200 MB, with your settings) to Arma's folder, and only after you say Yes. No file of the game is changed.
+[*]That file is needed because Pace has to be there before Arma loads its mods. Without Pace ticked it only hands DirectInput on to Windows.
+[*]Pace works between the game and Direct3D 11, with a second program, pace_helper.exe, that runs while the game does. Pace itself has no networking.
+[*]AMD's and Intel's files are included unchanged, signed by them.
+[/list]
+
+[h2]Check it yourself[/h2]
+All of the source code (MIT licence) is in the folder "source". Check.bat builds Pace's own three files from it on your PC and tells you whether they are the same, byte for byte, as the ones you got.
+
+[h2]Good to know[/h2]
+[list]
+[*]BattlEye must be off. Pace does nothing to get around it, so servers that need BattlEye cannot be joined.
+[*]Servers that check mod signatures refuse mods they do not know. Untick Pace for those.
+[*]NoExcuse-FG by versodv (3x to 6x frame generation on Radeon RX 6000 and later) is not included. If you say yes at the first start it is downloaded from its author's GitHub page. It is for personal, non-commercial use. RX 6000 and 7000 cards also need the setup_shaders.bat from its zip.
+[*]Source, help and all details: https://github.com/Venix-0/pace
+[/list]
+
+Not made or endorsed by Bohemia Interactive, AMD or Intel. ARMA is a trademark of Bohemia Interactive a.s.

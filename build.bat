@@ -17,7 +17,10 @@ rem pace.rc: the version resource (Properties > Details)
 rem --no-insert-timestamp keeps the build reproducible: the same compiler gives the same file; not stripped (see pace.rc)
 "%CC%" -O2 -Wall -Wextra -shared -static -Wl,--no-insert-timestamp -o build/dinput8.dll pace_loader.c pace_core.c pace_bridge.c pace_panel.c pace_render.c build/pace_res.o -ldxguid pace.def -lgdi32 || exit /b 1
 "%CXX%" -std=c++17 -O2 -Wall -Wextra -static -s -mwindows -Wl,--no-insert-timestamp -isystem "%FFX%" -isystem "%XESS%" -o build/pace_helper.exe helper/pace_helper.cpp -ld3d12 -ldxgi -ldxguid -lversion -lshell32 || exit /b 1
-echo built build\dinput8.dll and build\pace_helper.exe
+rem the Workshop item's own small DLL
+"%WINDRES%" -O coff -o build/pace_start_res.o workshop/pace_start.rc || exit /b 1
+"%CC%" -O2 -Wall -Wextra -shared -static -s -Wl,--no-insert-timestamp -o build/pace_x64.dll workshop/pace_start.c build/pace_start_res.o workshop/pace_start.def || exit /b 1
+echo built build\dinput8.dll, build\pace_helper.exe and build\pace_x64.dll
 
 if /i not "%~1"=="test" exit /b 0
 rem the hooks run on Direct3D 11 in software, the test plays the game and the helper
@@ -29,6 +32,8 @@ build\render_test.exe || (echo render_test FAILED & exit /b 1)
 build\settings_test.exe || (echo settings_test FAILED & exit /b 1)
 "%CC%" -O2 -Wall -static -o build/setup_test.exe tests/setup_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\setup_test.exe || (echo setup_test FAILED & exit /b 1)
+"%CC%" -O2 -Wall -Wextra -static -o build/workshop_test.exe tests/workshop_test.c -municode -ld3d11 -ldxgi -ldxguid -ldinput8 || exit /b 1
+build\workshop_test.exe || (echo workshop_test FAILED & exit /b 1)
 rem both ends of the link, with AMD's DLLs: put them and pace_helper.exe into build\run first
 if not exist build\run\amd_fidelityfx_loader_dx12.dll (echo link tests skipped: no AMD DLLs in build\run & exit /b 0)
 copy /y build\pace_helper.exe build\run\ >nul || exit /b 1

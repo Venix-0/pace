@@ -97,6 +97,8 @@ The installer downloads the other parts straight from their makers, and checks t
 > [!WARNING]
 > NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running. Without it, Pace has 2x.
 
+**From the Steam Workshop:** tick Pace in the launcher like any other mod. The first start asks to add one small file to Arma's folder and restarts the game once; Steam then keeps Pace up to date. It has FSR and XeSS; on a Radeon the first start offers to download NoExcuse-FG from its author. Its `Check.bat` builds Pace from the included source on your PC and compares the result with the files you got. `workshop\pack.ps1` makes the item.
+
 **Update:** run the new version's `Install.bat`. Your settings stay.
 
 **Remove:** run `Uninstall.bat`. It deletes `dinput8.dll` and the `Pace` folder, with your settings and saved pictures. If another mod's `dinput8.dll` was there before, it is put back.
@@ -439,6 +441,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `helper\pace_helper.cpp` | the Direct3D 12 program |
 | `helper\pace_xess.h`, `helper\pace_xefg.h` | XeSS upscaling and frame generation |
 | `installer\` | install and uninstall scripts |
+| `workshop\` | the Steam Workshop item: the small DLL that starts Pace from the mod's folder, the addon, the page's text, the packing |
 | `tests\` | tests for each part, with what they check at the top of each file |
 
 </details>

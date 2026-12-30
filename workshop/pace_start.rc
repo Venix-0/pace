@@ -1,0 +1,31 @@
+// The version resource of pace_x64.dll. pace_start.c finds its own older versions by the file description: it stays as it is.
+// Its number is its own: only when it changes does the copy in Arma's folder have to be replaced.
+#include <winver.h>
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     1, 0, 0, 0
+PRODUCTVERSION  1, 0, 0, 0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_DLL
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Venix"
+            VALUE "FileDescription",  "Pace Workshop start (loads Pace from the mod's folder, forwards DirectInput8Create to Windows)"
+            VALUE "FileVersion",      "1.0"
+            VALUE "InternalName",     "Pace start"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Venix. MIT licence"
+            VALUE "OriginalFilename", "pace_x64.dll"
+            VALUE "ProductName",      "Pace"
+            VALUE "ProductVersion",   "1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

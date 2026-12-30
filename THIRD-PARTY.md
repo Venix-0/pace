@@ -18,7 +18,7 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 
 `pace_helper.exe` is also built with the headers of Intel's XeSS SDK (Copyright (C) Intel Corporation). They are not in this repository.
 
-The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:
+The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases. The Steam Workshop item has AMD's and Intel's DLLs in it, unchanged, with their licences in its folder `licenses`; NoExcuse-FG is not in it, the player can have it downloaded from its author:
 
 - AMD's FSR files, under the [FidelityFX SDK licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/Kits/FidelityFX/docs/license.md).
 - Intel XeSS, XeSS-FG and Xe Low Latency, optional, under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt).

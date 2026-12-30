@@ -1,0 +1,5 @@
+LIBRARY pace_x64
+EXPORTS
+DirectInput8Create=start_DirectInput8Create
+RVExtension
+RVExtensionVersion
