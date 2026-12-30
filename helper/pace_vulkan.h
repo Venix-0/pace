@@ -62,6 +62,30 @@ static bool pick_queues(VkQueueFamilyProperties *q, uint32_t n, uint32_t *taken,
 
 #include "pace_xess.h"
 
+/* AMD's DLL gets its Vulkan functions from here. For each of its two parts it asks for descriptors for 8000 sets of 512 of every kind:
+   500 MB of video memory, twice. It uses at most 10,120 of a kind (FSR 4 frame generation) and takes them all when it starts, so with
+   too few it would fail there and Classic take over. 16 for a set are 12 times what it needs, in 16 MB */
+static PFN_vkCreateDescriptorPool amd_pool;
+static VKAPI_ATTR VkResult VKAPI_CALL small_pool(VkDevice d, const VkDescriptorPoolCreateInfo *i, const VkAllocationCallbacks *a, VkDescriptorPool *out)
+{
+    VkDescriptorPoolSize kind[16];
+    VkDescriptorPoolCreateInfo less = *i;
+    if (i->maxSets < 1000 || i->poolSizeCount > 16) return amd_pool(d, i, a, out);
+    for (uint32_t k = 0; k < i->poolSizeCount; k++) {
+        kind[k] = i->pPoolSizes[k];
+        kind[k].descriptorCount = std::min(kind[k].descriptorCount, i->maxSets * 16);
+    }
+    less.pPoolSizes = kind;
+    return amd_pool(d, &less, a, out);
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL amd_function(VkDevice d, const char *name)
+{
+    PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name);
+    if (!f || strcmp(name, "vkCreateDescriptorPool")) return f;
+    amd_pool = (PFN_vkCreateDescriptorPool)f;
+    return (PFN_vkVoidFunction)small_pool;
+}
+
 static void open_vulkan()
 {
     /* other programs' layers (overlays, recorders) are not for this process: Steam's would come in through the game's environment */
@@ -195,7 +219,7 @@ static void open_vulkan()
     dc.enabledExtensionCount = (uint32_t)ext.size();
     dc.ppEnabledExtensionNames = ext.data();
     must_vk(vkCreateDevice(physical, &dc, nullptr, &vk), "vkCreateDevice");
-    vk_context = {vk, physical, vkGetDeviceProcAddr};
+    vk_context = {vk, physical, amd_function};
     for (int k = 0; k < Q_COUNT; k++) vkGetDeviceQueue(vk, queues[k].familyIndex, place[k], &queues[k].queue);
 }
 
