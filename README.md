@@ -92,6 +92,7 @@ The installer downloads the other parts straight from their makers, and checks t
 |---|---|---|
 | AMD FSR upscaling and frame generation (about 90 MB) | [AMD's FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD's digital signature |
 | Intel XeSS upscaling and frame generation (about 101 MB, optional, it asks first; recommended for Intel cards) | [Intel's XeSS SDK](https://github.com/intel/xess) | Intel's digital signature |
+| AMD's Vulkan files for [Vulkan present](docs/vulkan-present.md), an experiment (about 73 MB, optional, it asks first) | AMD's FidelityFX SDK | AMD's digital signature |
 | NoExcuse-FG, for 3x to 6x (optional, it asks first) | [versodv's releases](https://github.com/versodv/NoExcuse-FG/releases) | the checksum GitHub publishes |
 
 > [!WARNING]
@@ -108,13 +109,14 @@ The installer downloads the other parts straight from their makers, and checks t
 |---|---|
 | `dinput8.dll` | Pace inside the game |
 | `Pace\pace_helper.exe` | the Direct3D 12 program |
+| `Pace\pace_helper_vk.exe` | the same with Vulkan, if it is installed |
 | `Pace\amd_fidelityfx_*.dll` | AMD's FSR and frame generation |
 | `Pace\libxess.dll`, `Pace\libxess_fg.dll`, `Pace\libxell.dll` | Intel's XeSS, if it is installed |
 | `Pace\panel.ini` | Pace's settings. Delete it to go back to the defaults. |
 | `Pace\rdna3_mlfg.ini` | NoExcuse-FG's settings, if it is installed |
 | `Pace\report.txt` | the last [test report](#test-another-graphics-card) |
 | `Pace\shots\` | pictures from *Save FSR picture* |
-| `pace.log`, `pfg_helper.log` | logs of the two parts |
+| `pace.log`, `pfg_helper.log`, `pfg_helper_vk.log` | logs of the parts |
 
 Pace's own code has no networking: only the installer downloads anything, and logs stay on your PC.
 
@@ -386,6 +388,10 @@ stateDiagram-v2
 ```
 
 When Pace is off, the game's own frames go straight to its window and you can keep playing.
+
+### Vulkan present
+
+An experiment, off by default, in the menu under **Dev**, **Renderer**: another helper shows the picture with Vulkan instead of Direct3D 12. It has FSR and XeSS upscaling and AMD's 2x, and no fps gain is expected. If it fails, the usual helper takes over. Nobody has played Arma with it yet. [More about it](docs/vulkan-present.md)
 
 ## Limitations
 

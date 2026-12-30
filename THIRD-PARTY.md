@@ -4,7 +4,7 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 
 | Part | Where | Copyright |
 |---|---|---|
-| FidelityFX SDK headers (used to build `pace_helper.exe`) | not in this repository | (C) 2026 Advanced Micro Devices, Inc. |
+| FidelityFX SDK headers (used to build `pace_helper.exe` and `pace_helper_vk.exe`) | not in this repository | (C) 2026 Advanced Micro Devices, Inc. |
 | RCAS sharpening, from FidelityFX Super Resolution 1 | `pace_bridge.c` | (c) 2021 Advanced Micro Devices, Inc. |
 | Anti-Lag 2 interface, from the Anti-Lag 2 SDK | `pace_antilag.h` | (c) 2024 Advanced Micro Devices, Inc. |
 
@@ -18,7 +18,7 @@ Pace's own code is under the MIT licence in `LICENSE`. These parts are AMD's and
 
 `tests/interop_test.cpp` calls two interfaces of [DXVK](https://github.com/doitsujin/dxvk) by their layout and identifiers (zlib licence, Copyright (c) 2017 Philip Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison). DXVK itself is not in this repository or its releases.
 
-`pace_helper.exe` is also built with the headers of Intel's XeSS SDK (Copyright (C) Intel Corporation). They are not in this repository.
+`pace_helper.exe` and `pace_helper_vk.exe` are also built with the headers of Intel's XeSS SDK (Copyright (C) Intel Corporation), and `pace_helper_vk.exe` with Khronos' [Vulkan headers](https://github.com/KhronosGroup/Vulkan-Headers) (Apache License 2.0 or MIT, Copyright 2015-2026 The Khronos Group Inc.). They are not in this repository.
 
 The installer downloads these from their owners. They are not part of Pace and are not in this repository or its releases:
 

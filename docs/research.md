@@ -1,6 +1,6 @@
 # Pace-DXR, Phase 0: research and feasibility
 
-Branch `engine-translator`, from `main` at `0b13e44` (1.2.3), 2026-12-29. No mode is built yet. This memo ends in a go/no-go table; Phase 1 starts only when Venix approves it.
+Branch `engine-translator`, from `main` at `0b13e44` (1.2.3), 2026-12-29. This memo ends in a go/no-go table; Venix has since approved Phase 1 for VK-PROXY: see [vulkan-present.md](vulkan-present.md).
 
 **In short**
 
@@ -168,7 +168,7 @@ BattlEye off, not online. Same save, same spot, view distance 15 km, one minute 
 
 If step 4 is not at least 10 % faster than step 1, VK-DRIVER is dropped.
 
-**Where Pace runs:** F11 > Dev > Tests > *Check the renderer* writes into `pace.log` whose Direct3D the game runs on, the versions, and what reaches Direct3D 12. It changes nothing. The F11 menu only opens once the helper has started, so it is not there in the DXVK test above; DXVK's own log is the proof there.
+**Where Pace runs:** F11 > Dev > Renderer > *Check the renderer* writes into `pace.log` whose Direct3D the game runs on, the versions, and what reaches Direct3D 12. It changes nothing. The F11 menu only opens once the helper has started, so it is not there in the DXVK test above; DXVK's own log is the proof there.
 
 ## 7. What was added on this branch
 

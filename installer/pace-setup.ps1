@@ -1,13 +1,15 @@
 # Installs or removes Pace for Arma 3. Copyright (c) 2026 Venix. MIT licence.
 # AMD's FSR files come from AMD's own GitHub repository, NoExcuse-FG (optional) from its author's releases page,
-# XeSS (optional) from Intel's.
+# XeSS (optional) from Intel's. Vulkan present (optional) needs three more of AMD's.
 param([string]$Game, [switch]$Uninstall, [ValidateSet('ask', 'yes', 'no')][string]$NoExcuse = 'ask',
-      [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask')
+      [ValidateSet('ask', 'yes', 'no')][string]$XeSS = 'ask', [ValidateSet('ask', 'yes', 'no')][string]$Vulkan = 'ask')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads many times slower
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Amd = 'GPUOpen-LibrariesAndSDKs/FidelityFX-SDK'; $AmdTested = 'v2.4.0'
 $Fg = 'amd_fidelityfx_framegeneration_dx12.dll'
+$AmdDx = 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', $Fg
+$AmdVk = 'amd_fidelityfx_loader_vk.dll', 'amd_fidelityfx_upscaler_vk.dll', 'amd_fidelityfx_framegeneration_vk.dll'
 $XessFrom = 'https://raw.githubusercontent.com/intel/xess/v3.0.2'
 $XessFiles = 'libxess.dll', 'libxess_fg.dll', 'libxell.dll'
 
@@ -31,9 +33,9 @@ function Test-Signer([string]$file, [string]$who) {
     $s = Get-AuthenticodeSignature -LiteralPath $file
     if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "O=`"?$who") { throw "$(Split-Path $file -Leaf) is not signed by $who" }
 }
-function Get-Amd([string]$tag, [string]$to) {   # only files that AMD signed are taken
+function Get-Amd([string]$tag, [string]$to, [string[]]$files = $AmdDx) {   # only files that AMD signed are taken
     $from = "https://raw.githubusercontent.com/$Amd/$tag/Kits/FidelityFX"
-    foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', $Fg) {
+    foreach ($f in $files) {
         Get-File "$from/signedbin/$f" "$to\$f"
         $s = Get-AuthenticodeSignature -LiteralPath "$to\$f"
         if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O="?Advanced Micro Devices') { throw "$f is not signed by AMD" }
@@ -46,7 +48,7 @@ try {
     $Game = $Game.TrimEnd('\')
     if (-not (Test-Path -LiteralPath "$Game\arma3_x64.exe")) { throw "There is no arma3_x64.exe in '$Game'." }
     Write-Host "Arma 3: $Game"
-    if (Get-Process arma3_x64, pace_helper -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -like "$([WildcardPattern]::Escape($Game))\*" }) { throw 'Close Arma 3 first, then run this again.' }
+    if (Get-Process arma3_x64, pace_helper, pace_helper_vk -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -like "$([WildcardPattern]::Escape($Game))\*" }) { throw 'Close Arma 3 first, then run this again.' }
     try { [IO.File]::WriteAllText("$Game\pace_write_test.tmp", ''); [IO.File]::Delete("$Game\pace_write_test.tmp") }
     catch { throw 'Windows does not let you write to that folder. Right-click the .bat file and choose "Run as administrator".' }
     $dll = "$Game\dinput8.dll"; $dir = "$Game\Pace"; $other = "$Game\dinput8.dll.before_pace"
@@ -112,6 +114,18 @@ try {
             } catch { Write-Host "  XeSS was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
+        $hasVk = Test-Path -LiteralPath "$PSScriptRoot\pace_helper_vk.exe"
+        if ($hasVk -and $Vulkan -eq 'ask') {
+            Write-Host "`nVulkan present (about 73 MB more from AMD) is an experiment: it shows the picture with Vulkan instead of Direct3D 12."
+            Write-Host 'No more fps are expected of it. It stays off until you pick it in the F11 menu (Dev, Renderer).'
+            $Vulkan = if ((Read-Host 'Add it? (y/n)') -match '^y') { 'yes' } else { 'no' }
+        }
+        $vk = $false
+        if ($hasVk -and $Vulkan -eq 'yes') {
+            try { $null = New-Item -ItemType Directory "$tmp\vk"; Get-Amd $tag "$tmp\vk" $AmdVk; $vk = $true }
+            catch { Write-Host "  Vulkan present was left out: $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+
         if ((Test-Path -LiteralPath $dll) -and -not (Test-Pace $dll)) { Move-Item -LiteralPath $dll $other -Force; Write-Host "`nAnother mod's dinput8.dll is kept as dinput8.dll.before_pace." }
         $null = New-Item -ItemType Directory "$dir\licenses" -Force
         foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') { Copy-Item -LiteralPath "$tmp\amd\$f" $dir -Force }
@@ -128,13 +142,19 @@ try {
             Copy-Item "$tmp\xess\*.dll" $dir -Force
             Copy-Item "$tmp\xess\*.txt" "$dir\licenses" -Force
         }
+        # an older Vulkan helper must not meet this version's dinput8.dll
+        foreach ($f in @('pace_helper_vk.exe') + $AmdVk) { if (Test-Path -LiteralPath "$dir\$f") { Remove-Item -LiteralPath "$dir\$f" -Force } }
+        if ($vk) {
+            Copy-Item "$tmp\vk\*.dll" $dir -Force
+            Copy-Item -LiteralPath "$PSScriptRoot\pace_helper_vk.exe" $dir -Force
+        }
         # the engine chosen in the menu stays: fg_mfg_on.txt is Pace's mark for NoExcuse
         $engine = if ((Test-Path -LiteralPath "$dir\fg_mfg_on.txt") -and (Test-Path -LiteralPath "$dir\$Fg.noexcuse")) { 'noexcuse' } else { 'amd-original' }
         Copy-Item -LiteralPath "$dir\$Fg.$engine" "$dir\$Fg" -Force
         Copy-Item -LiteralPath "$PSScriptRoot\pace_helper.exe" $dir -Force
         Copy-Item -LiteralPath "$PSScriptRoot\dinput8.dll" $dll -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })$(if ($xe) { ', XeSS' })." -ForegroundColor Green
+    Write-Host "`nPace is installed: AMD FSR $tag$(if ($ne) { ", NoExcuse-FG $($r.tag_name)" })$(if ($xe) { ', XeSS' })$(if ($vk) { ', Vulkan present' })." -ForegroundColor Green
     Write-Host 'Turn BattlEye off in the Arma 3 Launcher, start the game and press F11.'
     if ($ne -and -not ((Get-CimInstance Win32_VideoController).Name -match 'RX 90')) { Write-Host 'On RX 6000 and RX 7000 cards NoExcuse-FG also needs its own setup_shaders.bat, from its zip, run once.' }
 } catch { Write-Host "`n$($_.Exception.Message)" -ForegroundColor Red; exit 1 }
