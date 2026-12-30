@@ -1,8 +1,10 @@
 # Vulkan present (Pace-DXR, Phase 1)
 
+> **Dropped on 2026-12-29, never merged.** It worked in Arma, but it was worse than Classic and gained no fps. See *Played in Arma* below.
+
 An experiment, off by default: `pace_helper_vk.exe` upscales, makes the frames between and shows them with Vulkan. Arma itself still draws with Direct3D 11. The other ways looked at are in [research.md](research.md).
 
-**No fps gain was measured, and none is expected.** Everything below was measured on one PC (Ryzen 5 5600, RX 9060 XT, driver 26.12.1) with test programs. **Nobody has played Arma with it yet.**
+**No fps gain was measured, and none is expected.** Everything below was measured on one PC (Ryzen 5 5600, RX 9060 XT, driver 26.12.1) with test programs. It has been played in Arma once, see below.
 
 ## Turn it on
 
@@ -19,8 +21,8 @@ An experiment, off by default: `pace_helper_vk.exe` upscales, makes the frames b
 | AMD's frame generation, 2x | yes | yes |
 | NoExcuse 3x to 6x | yes | no, it has no Vulkan version |
 | XeSS frame generation, Xe Low Latency | yes | no, Intel has no Vulkan version |
-| Anti-Lag 2, Reflex, motion vectors, weapon redraw, even pacing, auto render scale | yes | the same code in the game, not played yet |
-| Latency in the overlay | yes | not known, so it is not shown |
+| Anti-Lag 2, Reflex, motion vectors, weapon redraw, even pacing, auto render scale | yes | the same code in the game |
+| Latency in the overlay | yes | not known; after a switch from Classic its last number stays (a bug, see below) |
 
 What is missing is grey in the menu. A choice of 3x to 6x, NoExcuse or XeSS comes back with Classic.
 
@@ -54,6 +56,22 @@ Classic itself needs about 0.5 s to start. If the game ends within the first 300
 | Video memory | 691 MB | 860 MB |
 
 At 1280 × 720 the processor time was the other way round: 4.0 ms with Classic, 8.0 ms with Vulkan. The delay could not be compared: Vulkan does not report it, and Classic read 0.0 that day. FSR 3.1, for older cards, was about 1 dB worse in motion with Vulkan than with Direct3D 12 (30.7 against 31.8 dB), just under the test's limit of 31. FSR 4 was equal.
+
+## Played in Arma
+
+One session of a few minutes, 3440 × 1440 from 67 %, FSR 4.1.2, 2x, limit 100 real fps. It started in 13.3 s, stayed on, and had no failures.
+
+| | Classic | Vulkan |
+|---|---|---|
+| Upscaler on the graphics card | 2.0 to 2.3 ms | 3.2 to 3.4 ms |
+| Video memory of the helper | 695 MB | 903 to 913 MB |
+| Time in Present | 0.5 to 1.2 ms, 3.5 while loading | 7 to 10 ms |
+| Change from one handed-over frame to the next | about 1 to 3 ms | about 5 ms |
+
+Not the same scene: Classic ran about 45 s before the switch, and the last row also uses earlier Classic sessions. A strong hint, not an exact comparison.
+
+- **Vulkan holds the game back.** With about 6 ms of work per frame, the game got about 92 of the 100 fps allowed. The cause was not looked for; the long time in Present is the place to start.
+- **Bug, not fixed:** nothing sets `latency_us` back to 0 when the Vulkan helper takes over, so the overlay and the test report go on showing Classic's last delay (32.9 ms here).
 
 ## Found in AMD's Vulkan DLLs, and worked around
 
