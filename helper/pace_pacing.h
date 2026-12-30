@@ -29,3 +29,26 @@ struct SteadyPace {
         return std::clamp(last_shown + beat - came, 0.0, 0.3 * beat);
     }
 };
+
+/* AMD's frame generation shows each picture "half the average frame time - factor x the frame times' variance - margin" after the one
+   before. What is taken off makes the pictures run ahead of the frames, until one is not ready or the screen has no room for it: that
+   one comes up to a whole refresh late, and it starts again. With 0.6 every second picture was 1 to 3 ms off (tests\pacing_test.c).
+   With too little the pictures fall behind instead, and at low, uneven frame rates that holds the game back for good: at 28 fps
+   0.1 costs 8 % of the frame rate and 25 ms of delay, at 50 fps 4 ms. So it follows the frame rate, and is least where a limit keeps the beat. */
+struct Tuning {
+    double every = 0;             /* ms, the frames' average */
+    float margin = 0, factor = 0;   /* what AMD's code was told last; 0: nothing yet */
+
+    /* step: from the frame before to this one; period: what the limit makes of it, 0 none; ms. True: they have changed */
+    bool look(double step, double period)
+    {
+        if (!(step > 0) || step > 250) return false;
+        every += every > 0 ? (step - every) * 0.05 : step;
+        bool held = period > 0 && every < period * (margin == 0.05f ? 1.03 : 1.01);
+        float m = held ? 0.05f : 0.1f, f = held ? 0.05f : (float)std::clamp(0.2 + 0.05 * (every - 14), 0.2, 0.6);
+        if (m == margin && std::abs(f - factor) < 0.04f) return false;
+        margin = m;
+        factor = f;
+        return true;
+    }
+};

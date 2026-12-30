@@ -84,7 +84,7 @@ No Arma mod is needed: there is nothing to load in the launcher, and servers do 
 
 ## Install, update, remove
 
-1. Download `Pace-1.2.3.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
+1. Download `Pace-1.2.6.zip` from [Releases](https://github.com/Venix-0/pace/releases/latest) and unpack it.
 2. Close Arma 3 and run `Install.bat`. It finds the game by itself.
 3. Turn BattlEye off in the Arma 3 Launcher, start the game and press **F11**.
 
@@ -329,7 +329,7 @@ A frame that is finished early and then waits in a queue is old when you see it.
 | **Anti-Lag 2, Reflex** | AMD's or NVIDIA's driver holds the processor back right before the game reads your input. |
 | **Even pacing** | Arma's frame times jump, above all in cities. The helper shows early frames a little later, at a beat just under their average. Arma works on its next frame meanwhile, so this costs no frame rate, only a little delay. Not used above about 80 real fps. |
 
-After a slow stretch, AMD's frame generation can hold the game at the slow rate although it could be faster again. Pace sets its pacing so that it lets go: in tests between 28 and 51 real fps that gave 5 to 22 ms less delay with uneven frames, and up to 19 % more real fps.
+After a slow stretch, AMD's frame generation can hold the game at the slow rate although it could be faster again. Pace sets its pacing so that it lets go: in tests between 28 and 51 real fps that gave 5 to 22 ms less delay with uneven frames, and up to 19 % more real fps. At higher frame rates the same setting made every second picture come 1 to 3 ms too soon, so it now follows the frame rate: in tests at 3440x1440 the gaps between pictures changed by 0.5 instead of 2.8 ms on average at a limit of 100 real fps, and by 1.1 instead of 2.7 ms at 78 fps, mostly with up to 1 ms more delay.
 
 The latency in the overlay runs from the moment Arma reads your input until Windows reports the real frame on the screen.
 

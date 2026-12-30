@@ -375,6 +375,9 @@ static Slot *begin_list(Worker &w, uint32_t n, ID3D12Fence *fence)
 static std::wstring prefix, folder;
 #include "pace_xess.h"
 #include "pace_pacing.h"
+#ifdef PACE_TEST_TRACE
+#include "../tests/pacing_trace.h"
+#endif
 #include "pace_xefg.h"
 
 static void open_fsr();
@@ -619,6 +622,21 @@ static void count_steps(int64_t shown, double held)
     sum = n = 0;
 }
 
+static Tuning tuning;
+
+static bool amd_pacing(float margin, float factor)
+{
+    /* AMD's pacing threads spin for a whole core by default. Sleeping up to two timer ticks before the moment paces as evenly for
+       half of that; one tick, the least possible, makes it miss and stall. */
+    FfxApiSwapchainFramePacingTuning t = {margin, factor, true, 2, true};
+#ifdef PACE_TEST_TRACE
+    trace_tune(t);
+#endif
+    ffxConfigureDescFrameGenerationSwapChainKeyValueDX12 k = {{FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_KEYVALUE_DX12, nullptr},
+                                                              FFX_API_CONFIGURE_FG_SWAPCHAIN_KEY_FRAMEPACINGTUNING, 0, &t};
+    return ffx.Configure(&fg_swapchain, &k.header) == FFX_API_RETURN_OK;
+}
+
 static bool present(uint32_t n, const LinkFrame &f, History &h)
 {
     static SteadyPace steady;
@@ -675,6 +693,8 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
     }
     if (xefg) { xefg_mark(n + 1, XELL_PRESENT_START); xf_ok(xf.SetPresentId(xefg, n + 1), "take the frame's id"); }
     int64_t before = qpc();
+    if (on && fg_swapchain && !noexcuse && tuning.look((double)before / per_ms - steady.last_shown, set.limit_us * pictures / 1000.0))
+        amd_pacing(tuning.margin, tuning.factor);
     must(swapchain->Present(set.vsync ? 1 : 0, set.vsync ? 0 : DXGI_PRESENT_ALLOW_TEARING), "Present");
     int64_t after = qpc();
     steady.last_shown = (double)before / per_ms;
@@ -685,6 +705,10 @@ static bool present(uint32_t n, const LinkFrame &f, History &h)
         count_shown(on, xefg_shown(), before, f.input_time);
         xefg_begin(n + 2);
     } else count_shown(on, pictures, before, f.input_time);
+#ifdef PACE_TEST_TRACE
+    UINT last = 0;
+    if (SUCCEEDED(swapchain->GetLastPresentCount(&last))) trace_frame(n, last + (on ? pictures : 0), f.input_time, (int64_t)(came * per_ms), before, on);
+#endif
     store(link_->presented, n + 1);
     SetEvent(ev_presented);
     pr.frames++;
@@ -948,17 +972,7 @@ static bool amd_swapchain(HWND window, DXGI_SWAP_CHAIN_DESC1 &d, IDXGIFactory2 *
         s.gameQueue = pr.queue;
         r = ffx.CreateContext(&fg_swapchain, &s.header, nullptr);
         if (r != FFX_API_RETURN_OK) ffx.DestroyContext(&generator, nullptr);
-        else {
-            /* AMD's pacing threads spin for a whole core by default. Sleeping up to two timer ticks before the moment paces
-               as evenly for half of that; one tick, the least possible, makes it miss and stall.
-               The second value: by how much of their variance the frames are shown sooner than their average says. With AMD's 0.1
-               the pacing holds the game at its own average after a slow stretch and never gets out: at 28 fps 6 % of the frame
-               rate and 22 ms of delay (start_test 19). Even frames have no variance and stay as they are. */
-            FfxApiSwapchainFramePacingTuning t = {0.1f, 0.6f, true, 2, true};
-            ffxConfigureDescFrameGenerationSwapChainKeyValueDX12 k = {{FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_KEYVALUE_DX12, nullptr},
-                                                                      FFX_API_CONFIGURE_FG_SWAPCHAIN_KEY_FRAMEPACINGTUNING, 0, &t};
-            if (ffx.Configure(&fg_swapchain, &k.header) != FFX_API_RETURN_OK) say("the pacing threads keep spinning: tuning refused");
-        }
+        else if (!amd_pacing(0.1f, 0.6f)) say("the pacing threads keep spinning: tuning refused");
     }
     if (r != FFX_API_RETURN_OK) {
         say("no frame generation: FFX error %u", r);
@@ -1060,10 +1074,10 @@ static void say_stats(uint64_t tsc_start, int64_t qpc_start)
     uint64_t cpu = ((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime);
     double s = (double)(now - last_time) / qpc_freq, frames = std::max<double>((double)d[0], 1), scenes = std::max<double>((double)d[2], 1);
     say("%.0f s: %llu frames, %llu shown; upscaler GPU %.2f ms; CPU ms per frame: upscaling %.3f, presenting %.3f, all threads %.2f; "
-        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures; even pacing %.2f ms; video memory %.0f MB", s, (unsigned long long)d[0], (unsigned long long)d[1],
+        "in Present %.2f ms; latency %.1f ms; %llu resets, %llu failures; even pacing %.2f ms, factor %.2f; video memory %.0f MB", s, (unsigned long long)d[0], (unsigned long long)d[1],
         (double)d[3] / 1000 / std::max<double>((double)d[4], 1), (double)cycles[0] / cycles_per_ms / scenes, (double)cycles[1] / cycles_per_ms / frames,
         (double)(cpu - last_cpu) / 1e4 / frames, (double)d[5] / 1000 / frames, (double)d[6] / 1000 / std::max<double>((double)d[7], 1),
-        (unsigned long long)d[8], (unsigned long long)d[9], steady_ms_sum / frames, video_memory());
+        (unsigned long long)d[8], (unsigned long long)d[9], steady_ms_sum / frames, tuning.factor, video_memory());
     steady_ms_sum = 0;
     last_cpu = cpu;
     last_time = now;
@@ -1149,6 +1163,9 @@ static void watch(uint64_t tsc_start, int64_t qpc_start)
             say(r == WAIT_OBJECT_0 + 1 ? "the game has ended" : "the game asks to quit");
             SetEvent(stop_event);
             say_stats(tsc_start, qpc_start);
+#ifdef PACE_TEST_TRACE
+            trace_save();
+#endif
             shut_down(r == WAIT_OBJECT_0 + 1);
         }
         must(device->GetDeviceRemovedReason(), "device check");
