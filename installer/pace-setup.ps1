@@ -58,6 +58,7 @@ try {
         if ((Read-Host "Remove Pace, with its settings and saved pictures in '$dir'? (y/n)") -notmatch '^y') { throw 'Stopped.' }
         if (Test-Pace $dll) { Remove-Item -LiteralPath $dll -Force }
         if (Test-Path -LiteralPath "$dir\pace_helper.exe") { Remove-Item -LiteralPath $dir -Recurse -Force }
+        foreach ($f in 'pace.log', 'pfg_helper.log', 'pfg_helper_vk.log') { if (Test-Path -LiteralPath "$Game\$f") { Remove-Item -LiteralPath "$Game\$f" -Force } }
         if ((Test-Path -LiteralPath $other) -and -not (Test-Path -LiteralPath $dll)) { Move-Item -LiteralPath $other $dll; Write-Host 'The dinput8.dll from before Pace is back.' }
         Write-Host 'Pace is removed.' -ForegroundColor Green
         exit 0

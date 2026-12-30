@@ -7,7 +7,7 @@ An experiment, off by default: `pace_helper_vk.exe` upscales, makes the frames b
 ## Turn it on
 
 1. Say yes to *Vulkan present* in `Install.bat` (about 73 MB more from AMD).
-2. In the game: **F11**, **Dev**, **Renderer**, **Vulkan**. It is saved as `renderer=1` in `panel.ini`.
+2. In the game: **F11**, **Dev**, **Renderer**, **Vulkan**. The first time the game stands still for about 13 s, or up to 30 s on a slower PC, while AMD's DLL builds its shaders. Let it finish. The choice is saved as `renderer=1` in `panel.ini`.
 
 *Shown by* on that page, the line in the overlay, `pace.log` and the test report say what really runs, not what was picked.
 
@@ -34,6 +34,7 @@ Vulkan gets one try. After any failure Classic takes over, the choice is saved a
 | AMD's loader or upscaler missing, or the upscaler damaged | about 0.2 s | Classic |
 | The helper ends at once | at once | Classic |
 | The helper starts and does nothing | 5 s | Classic |
+| The upscaler damaged and Classic unable to start too (`setup_test`) | not timed | Pace off, and the next start uses Classic |
 | Killed while playing | 0.2 s | Classic |
 | Frozen while playing | 3.7 s | Classic |
 
@@ -52,7 +53,7 @@ Classic itself needs about 0.5 s to start. If the game ends within the first 300
 | The helper's processor time per real frame | 6.5 to 6.9 ms | 5.5 to 5.7 ms |
 | Video memory | 691 MB | 860 MB |
 
-At 1280 × 720 the processor time was the other way round: 3.8 ms with Classic, 7.9 ms with Vulkan. FSR 3.1, for older cards, was about 1 dB worse in motion with Vulkan than with Direct3D 12 (30.7 against 31.8 dB), just under the test's limit of 31. FSR 4 was equal.
+At 1280 × 720 the processor time was the other way round: 4.0 ms with Classic, 8.0 ms with Vulkan. The delay could not be compared: Vulkan does not report it, and Classic read 0.0 that day. FSR 3.1, for older cards, was about 1 dB worse in motion with Vulkan than with Direct3D 12 (30.7 against 31.8 dB), just under the test's limit of 31. FSR 4 was equal.
 
 ## Found in AMD's Vulkan DLLs, and worked around
 
@@ -65,13 +66,15 @@ All of it is inside `pace_helper_vk.exe`; AMD's files are not changed.
 
 ## Tests
 
-All Vulkan tests pass, also with XeSS and through the whole mod (`setup_test <folder>`). **`build.bat test` stops at `link_test all` on this PC today**: one check of Classic reads a delay of 0.00 ms. Every step was therefore run on its own, and the others pass. The test and the helper from `main` read 0.0 as well, so this branch did not bring it; why Windows reports no times here is not known.
+- All Vulkan tests pass, also with XeSS and through the whole mod (`setup_test <folder>`).
+- **The generated picture itself** (`link_test 7 vk`, with a helper built with `PACE_TEST_GENERATED`) is the one from halfway between two frames: 32.8 and 33.6 dB against the right picture, 5 to 6 dB nearer to it than to either frame. Classic has 32.8 and 33.5. With the motion reversed on purpose it is 30.5 and 30.1, and the test fails.
+- **`build.bat test` does not get through on this PC today.** Classic reads a delay of 0.00 ms in `link_test all` and in `link_test 2 fg=1` (XeSS frame generation), and the script stops at the first. The test and the helper from `main` read 0.0 as well, so this branch did not bring it; why Windows reports no times here is not known. With these two stops skipped, every other step passes.
 
 ## Unverified
 
 | What | How to check it |
 |---|---|
-| Arma itself: picture, fps, delay, two hours without a crash | play it with both renderers in the same place; [PresentMon](https://github.com/GameTechDev/PresentMon) for the delay, since Pace does not know it here |
+| Arma itself: picture, fps, delay, two hours without a crash | play it with both renderers in the same place; [PresentMon](https://github.com/GameTechDev/PresentMon) for the delay, since Pace does not know it here. Look at moving edges and at the HUD for the generated frames |
 | Alt+Tab, moving to another screen, a minimised window, HDR | the same; a change of resolution still turns Pace off until the game restarts |
 | Other cards. It needs five queues, which some Intel cards may not have; then it says so and Classic runs | `link_test all vk` on them |
 | Vulkan's validation layers, RenderDoc, PIX | not run |

@@ -100,7 +100,7 @@ The installer downloads the other parts straight from their makers, and checks t
 
 **Update:** run the new version's `Install.bat`. Your settings stay.
 
-**Remove:** run `Uninstall.bat`. It deletes `dinput8.dll` and the `Pace` folder, with your settings and saved pictures. If another mod's `dinput8.dll` was there before, it is put back.
+**Remove:** run `Uninstall.bat`. It deletes `dinput8.dll`, the `Pace` folder with your settings and saved pictures, and Pace's three logs. If another mod's `dinput8.dll` was there before, it is put back.
 
 <details>
 <summary><b>Files in the Arma 3 folder</b></summary>
