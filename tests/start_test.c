@@ -138,6 +138,17 @@ static int scale_run(AutoScale *a, double cpu, UINT gpu, double goal, double sec
     return a->step;
 }
 static DWORD WINAPI burn(void *a) { volatile unsigned x = 0; for (;;) x++; return (DWORD)(UINT_PTR)a; }
+static int load_make(void) {   // work for the graphics card
+    static const char LOAD[] = "RWTexture2D<float4> o : register(u0); [numthreads(8,8,1)] void main(uint2 id : SV_DispatchThreadID)"
+                               "{ float4 v = float4(id, 1, 2); for (int i = 0; i < 1500; i++) v = sin(v * 1.1 + v.yzwx); o[id] = v; }";
+    pD3DCompile compile = (pD3DCompile)(void *)GetProcAddress(LoadLibraryA("d3dcompiler_47.dll"), "D3DCompile");
+    ID3DBlob *code = NULL;
+    if (FAILED(compile(LOAD, sizeof LOAD - 1, NULL, NULL, NULL, "main", "cs_5_0", 0, 0, &code, NULL)) ||
+        FAILED(ID3D11Device_CreateComputeShader(dev, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code), NULL, &load_cs))) return 0;
+    ID3D11Texture2D *load = tex(1280, 720, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS);
+    ID3D11Device_CreateUnorderedAccessView(dev, RES(load), NULL, &load_uav);
+    return 1;
+}
 int wmain(int argc, wchar_t **argv) {
     if (argc < 2) return 2;
     int only = argc > 2 && argv[2][0] != 'a' ? _wtoi(argv[2]) : -1, busy = argc > 4 ? _wtoi(argv[4]) : 0, bad = 0;
@@ -151,14 +162,7 @@ int wmain(int argc, wchar_t **argv) {
     if (FAILED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, &ctx))) return 2;
     for (int i = 0; i < busy; i++) CloseHandle(CreateThread(NULL, 0, burn, NULL, 0, NULL));
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    static const char LOAD[] = "RWTexture2D<float4> o : register(u0); [numthreads(8,8,1)] void main(uint2 id : SV_DispatchThreadID)"
-                               "{ float4 v = float4(id, 1, 2); for (int i = 0; i < 1500; i++) v = sin(v * 1.1 + v.yzwx); o[id] = v; }";
-    pD3DCompile compile = (pD3DCompile)(void *)GetProcAddress(LoadLibraryA("d3dcompiler_47.dll"), "D3DCompile");
-    ID3DBlob *code = NULL;
-    if (FAILED(compile(LOAD, sizeof LOAD - 1, NULL, NULL, NULL, "main", "cs_5_0", 0, 0, &code, NULL)) ||
-        FAILED(ID3D11Device_CreateComputeShader(dev, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code), NULL, &load_cs))) return 2;
-    ID3D11Texture2D *load = tex(1280, 720, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS);
-    ID3D11Device_CreateUnorderedAccessView(dev, RES(load), NULL, &load_uav);
+    if (!load_make()) return 2;
     if (argc > 2 && !wcscmp(argv[2], L"scale")) {
         AutoScale a = {0};
         HWND wnd = CreateWindowExW(0, L"start_test", L"Pace start test", WS_POPUP | WS_VISIBLE, 0, 0, (int)(W = 1920), (int)(H = 1080), NULL, NULL, wc.hInstance, NULL);
