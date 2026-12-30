@@ -232,7 +232,7 @@ static int engine_put(int ne) {   // no helper runs. 0: it stays as it was
 // ---- The renderer: who shows the finished picture. 0 Classic: pace_helper.exe with Direct3D 12. 1: pace_helper_vk.exe with Vulkan, which
 // has only AMD's 2x. Arma itself draws with Direct3D 11 either way
 static int g_renderer, g_vulkan_new;   // g_vulkan_new: frames since the helper with Vulkan started, 0 when that is over
-static wchar_t g_rend_tip[200] = L"Classic is the usual way. Vulkan: experimental, FSR 2x or XeSS upscaling, no fps gain expected.";
+static wchar_t g_rend_tip[200] = L"Vulkan is an experiment, no fps gain. The first time the game stands still for up to 30 s.";
 static int vulkan_there(void) { ne_placed(); return g_eng.vulkan; }
 static const wchar_t *renderer_name(void) { return !pfg_running() ? L"DX11 vanilla" : pfg_vulkan() ? L"Vulkan present (proxy)" : L"DX12 present (Classic)"; }   // what runs, not what was picked
 static void renderer_send(void) {   // for the next helper
@@ -240,7 +240,7 @@ static void renderer_send(void) {   // for the next helper
     if (g_renderer && !vulkan_there()) g_log("Pace: Vulkan present is chosen, but %ls or AMD's three Vulkan DLLs are not in the Pace folder: Classic", VULKAN_EXE);
     pfg_set_vulkan(g_renderer && vulkan_there() ? mod_file(VULKAN_EXE, p) : NULL);
 }
-static void renderer_settle(void) {   // a helper has started: with Vulkan or, when that failed, the usual one. Then the next start does not try it again
+static void renderer_settle(void) {   // a helper has started, or none did: when it is not the one with Vulkan, the next start does not try that again
     if (g_renderer && !pfg_vulkan()) {
         g_renderer = 0;
         lstrcpynW(g_rend_tip, L"Vulkan did not work here, so Classic is back. pace.log says why.", 200);
@@ -304,8 +304,8 @@ static void helper_switch(void) {
     g_restart = 0;
     room_send(g_render_w, g_render_h);
     int r = pfg_restart();
+    if (r) renderer_settle();
     if (r < 0) { g_log("Pace: the new helper did not start - off until the game restarts"); pace_off(); }
     if (r <= 0) return;
-    renderer_settle();
     choices_send();
 }

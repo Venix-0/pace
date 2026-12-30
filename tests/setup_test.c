@@ -95,7 +95,12 @@ int main(int argc, char **argv) {
             CHECK(bridge_on((IUnknown *)dev, w2, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && pfg_running() && pfg_vulkan() && g_renderer == 1 && strstr(said, "Pace: on, renderer: Vulkan present (proxy)"), "the game's start with Vulkan: %s", said);
         } else puts("no Vulkan: its files are not in that folder");
         pace_off(); t = file_read(L"report.txt"); CHECK(t && strstr(t, "Pace turned off"), "no report when it turned off"); free(t);
-        DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0; g_renderer = 0;
+        DeleteFileW(mod_file(L"amd_fidelityfx_loader_dx12.dll", p)); g_running = 0;
+        if (vk == 4) {   // neither can start: Vulkan is not tried again
+            file(mod_file(L"amd_fidelityfx_upscaler_vk.dll", p), "not a DLL"); start("mode=2\r\nfg=1\r\nrenderer=1\r\n"); HWND w3 = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, -8000, 0, 1920, 1080, NULL, NULL, NULL, NULL);
+            CHECK(!bridge_on((IUnknown *)dev, w3, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && !g_renderer && !ini_num(&g_ini, "renderer", 1) && !ini_line(&g_ini, "vulkan_try"), "neither renderer starts: the next start tries Vulkan again (%d)", g_renderer);
+        }
+        g_running = 0;
         CHECK(!bridge_on((IUnknown *)dev, w, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM), "it started without AMD's DLL"); t = file_read(L"report.txt");
         CHECK(t && strstr(t, "Pace could not start") && strstr(t, "amd_fidelityfx_loader_dx12.dll"), "no report of a failed start:\n%s", t ? t : "-"); free(t);
     }

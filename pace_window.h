@@ -190,7 +190,7 @@ static int bridge_on(IUnknown *dev, HWND window, UINT w, UINT h, DXGI_FORMAT for
     setup_first(window, w, h);
     room_send(0, 0);
     renderer_send();
-    if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) { report_save("Pace could not start"); return 0; }
+    if (!g_ctx || !pfg_start(g_dev, g_ctx, window, w, h, format, mod_file(g_exe, helper), g_dir, (uint32_t)g_fg, g_log)) { renderer_settle(); report_save("Pace could not start"); return 0; }
     wp_init();
     mo_init();
     if (g_wp_ok || g_mo_ok) pfg_set_passes(mo_pass);
