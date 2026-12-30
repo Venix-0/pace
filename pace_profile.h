@@ -11,7 +11,7 @@
 enum { PR_THREADS = 6, PR_DEEP = 64, PR_COPY = 128 << 10, PR_STACKS = 1 << 16, PR_MODULES = 128, PR_FUNCS = 1 << 14 };
 typedef struct { unsigned n, thread, waits, count; unsigned long long at[PR_DEEP]; } PrStack;   // at: functions' starts, the innermost first
 static struct { volatile LONG on; unsigned wait_ms, run_ms; wchar_t text[120]; } g_pr = {0, 5000, 25000, L"not run yet"};
-typedef struct { DWORD id; HANDLE h; char *top; ULONGLONG cpu; double ms; unsigned samples, waits, cut; } PrThread;
+typedef struct { DWORD id; HANDLE h; char *teb; ULONGLONG cpu; double ms; unsigned samples, waits, cut; } PrThread;
 typedef struct { char *base; char name[40]; } PrModule;
 static PrModule g_pr_mod[PR_MODULES]; static int g_pr_mods;
 
@@ -20,11 +20,17 @@ static ULONGLONG pr_cpu(HANDLE h) {   // 100 ns
     if (!GetThreadTimes(h, &a, &b, &k, &u)) return 0;
     return ((ULONGLONG)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((ULONGLONG)u.dwHighDateTime << 32 | u.dwLowDateTime);
 }
-static char *pr_top(HANDLE h) {   // the end of its stack
+static char *pr_teb(HANDLE h) {   // where Windows keeps, among others, the end of the stack it is on now
     typedef LONG(NTAPI *query_fn)(HANDLE, int, void *, ULONG, ULONG *);
     struct { LONG status; char *teb; void *id[2]; ULONG_PTR mask; LONG prio, base; } i = {0};
     query_fn q = (query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
-    return q && q(h, 0, &i, sizeof i, NULL) >= 0 && i.teb ? *(char **)(i.teb + 8) : NULL;
+    return q && q(h, 0, &i, sizeof i, NULL) >= 0 ? i.teb : NULL;
+}
+// Everything of the game's is read by the system, which says so when there is nothing to read: a plain read there ends the game.
+static size_t pr_get(const void *from, void *to, size_t n) {
+    SIZE_T got = 0;
+    ReadProcessMemory(GetCurrentProcess(), from, to, n, &got);
+    return got;
 }
 static int pr_module(unsigned long long at) {
     HMODULE m = NULL; wchar_t path[MAX_PATH] = L"";
@@ -47,13 +53,17 @@ static int pr_read(const PrCopy *c, unsigned long long at, unsigned long long *v
 }
 static int pr_up(const PrCopy *c, unsigned long long *rip, unsigned long long r[16], unsigned long long *start) {
     DWORD64 base = 0;
-    RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(*rip, &base, NULL);
+    RUNTIME_FUNCTION now, *f = &now, *found = RtlLookupFunctionEntry(*rip, &base, NULL);
+    unsigned char info_[4 + 256 * 2 + 16];   // the longest there is
     *start = *rip;
-    if (f) {
+    if (found) {
+        if (pr_get(found, &now, sizeof now) != sizeof now) return 0;
         unsigned at = (unsigned)(*rip - base - f->BeginAddress);
         *start = base + f->BeginAddress;
         for (int chain = 0; chain < 32; chain++) {
-            const unsigned char *u = (const unsigned char *)(base + (f->UnwindData & ~3u));
+            const unsigned char *u = info_;
+            memset(info_, 0, sizeof info_);
+            if (f->UnwindData & 1 || pr_get((const void *)(base + f->UnwindData), info_, sizeof info_) < 4) return 0;
             unsigned n = u[2], flags = u[0] >> 3, reg = u[3] & 15, off = (u[3] >> 4) * 16u;
             const unsigned short *k = (const unsigned short *)(u + 4);
             int all = chain || at >= u[1], set = 0;
@@ -77,7 +87,7 @@ static int pr_up(const PrCopy *c, unsigned long long *rip, unsigned long long r[
                 i += slots;
             }
             if (!(flags & 4)) break;
-            f = (RUNTIME_FUNCTION *)(k + ((n + 1) & ~1u));   // a part of another function: go on with that one's
+            memcpy(&now, k + ((n + 1) & ~1u), sizeof now);   // a part of another function: go on with that one's
             *start = base + f->BeginAddress;
         }
     }
@@ -91,21 +101,19 @@ static char *g_pr_copy;
 static int pr_take(PrThread *t, PrStack *s) {
     _Alignas(16) CONTEXT x;
     size_t size = 0;
+    char *top = NULL;   // asked every time: Arma's threads change stacks
     x.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
     if (SuspendThread(t->h) == (DWORD)-1) return 0;
-    int ok = GetThreadContext(t->h, &x) && x.Rsp < (DWORD64)t->top && (DWORD64)t->top - x.Rsp <= 64u << 20;
-    if (ok) {
-        size = min((size_t)((DWORD64)t->top - x.Rsp), (size_t)PR_COPY);
-        memcpy(g_pr_copy, (const void *)x.Rsp, size);
-    }
+    int ok = GetThreadContext(t->h, &x) && pr_get(t->teb + 8, &top, 8) == 8 && x.Rsp < (DWORD64)top && (DWORD64)top - x.Rsp <= 64u << 20;
+    if (ok) size = pr_get((const void *)x.Rsp, g_pr_copy, min((size_t)((DWORD64)top - x.Rsp), (size_t)PR_COPY));
     ResumeThread(t->h);
-    if (!ok) return 0;
+    if (!ok || !size) return 0;
     unsigned long long r[16], rip = x.Rip;
     memcpy(r, &x.Rax, sizeof r);
     PrCopy c = {g_pr_copy, x.Rsp, size};
-    const unsigned char *b = (const unsigned char *)rip;
+    unsigned char b[2] = {0};
     s->n = 0;
-    s->waits = pr_module(rip) >= 0 && b[-2] == 0x0F && b[-1] == 0x05;   // just after "syscall": in Windows, mostly waiting
+    s->waits = pr_get((const void *)(rip - 2), b, 2) == 2 && b[0] == 0x0F && b[1] == 0x05;   // just after "syscall": in Windows, mostly waiting
     for (int first = 1; s->n < PR_DEEP; first = 0) {
         unsigned long long start, ip = first ? rip : rip - 1;   // a call can be a function's last instruction
         int more = pr_up(&c, &ip, r, &start);
@@ -156,8 +164,8 @@ static int pr_threads(PrThread *t, DWORD span) {   // main, the presenting one, 
         }
         if (best < 0 || (k > 1 && seen[best].did * 50 < span * 10000ull)) continue;   // under 2 % of a core
         HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, seen[best].id);
-        char *top = h ? pr_top(h) : NULL;
-        if (top) t[used++] = (PrThread){.id = seen[best].id, .h = h, .top = top}; else if (h) CloseHandle(h);
+        char *teb = h ? pr_teb(h) : NULL;
+        if (teb) t[used++] = (PrThread){.id = seen[best].id, .h = h, .teb = teb}; else if (h) CloseHandle(h);
         seen[best].id = 0;
     }
     return used;
