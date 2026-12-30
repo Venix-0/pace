@@ -26,6 +26,8 @@ rem the hooks run on Direct3D 11 in software, the test plays the game and the he
 build\hooks_test.exe || (echo hooks_test FAILED & exit /b 1)
 "%CC%" -O2 -Wall -Wextra -static -o build/render_test.exe tests/render_test.c || exit /b 1
 build\render_test.exe || (echo render_test FAILED & exit /b 1)
+"%CC%" -O2 -Wall -static -o build/profile_test.exe tests/profile_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
+build\profile_test.exe || (echo profile_test FAILED & exit /b 1)
 "%CC%" -O2 -Wall -static -o build/settings_test.exe tests/settings_test.c pace_bridge.c pace_panel.c pace_render.c -ld3d11 -ldxgi -ldxguid -lgdi32 || exit /b 1
 build\settings_test.exe || (echo settings_test FAILED & exit /b 1)
 rem the camera matrices for DLSS

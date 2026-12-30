@@ -400,6 +400,10 @@ Anything uncertain is drawn. A building's box must measure the same three times 
 
 **Draw test**, on the same page, measures what culling could give at the very most where you stand. For about 30 seconds it holds back Arma's draws in turns, so the picture goes wrong on purpose, and it counts how many draws showed nothing. Close the menu, stand still, and read the result on that page or in `pace.log`.
 
+On one PC (Ryzen 5 5600, RX 9060 XT) holding back every draw of the main view changed 61.4 fps to 60.5 in a town and 104.9 to 109.0 in the open, although 62 % and 50 % of the draws showed nothing. Arma's own work before the draws is the limit there.
+
+**Profiler** shows which parts of Arma that work is in. For 25 seconds it looks about 600 times a second where Arma's busiest threads are, and changes nothing. The result is in `pace.log` and `Pace\profile.txt`.
+
 ### If something goes wrong
 
 The DLL watches the helper four times a second. If the helper crashes, or leaves work undone for three seconds, it is replaced:
@@ -462,6 +466,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 | `pace_lowres.h`, `pace_render.c` | the picture below native size, and setting that size |
 | `pace_culling.h` | culling |
 | `pace_measure.h` | the draw test |
+| `pace_profile.h` | the profiler |
 | `pace_bridge.c` | pictures for the helper, sharpening, pacing |
 | `pace_link.h`, `pace_link_game.h` | the link between the two parts, starting and replacing the helper |
 | `pace_settings.h`, `pace_choices.h`, `pace_store.h`, `pace_panel.c` | settings and the F11 menu |

@@ -4,7 +4,7 @@ enum { S_NONE, S_MODE, S_UPSCALER, S_SHARP, S_FG, S_ENGINE, S_TARGET, S_GUARDS, 
        S_SCALE, S_MIP, S_FILL,
        S_BUDGET, S_MINPX, S_STILL, S_REUSE,
        S_LAT, S_GD, S_GH, S_GA, S_NEURAL, S_TEAR, S_QCUT, S_PRIO, S_HUDFIX, S_HUDLESS, S_SYNC, S_LINES, S_NECNT, S_AUTOF, S_APPLY, S_REPORT,
-       S_LIMIT, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_MEASURE, S_DEVRESET, S_X, S_Y, S_COUNT };
+       S_LIMIT, S_CAMJIT, S_ANTILAG, S_LATSHOW, S_SHOT, S_MEASURE, S_PROFILE, S_DEVRESET, S_X, S_Y, S_COUNT };
 static int g_upscaler, g_motion, g_corner, g_latshow, g_fill, g_short, g_ui_dev;
 static float g_ui_x, g_ui_y, g_ui_size;
 static const struct { int id; const char *key; int *i; float *f; float start, lo, hi; } KEPT[] = {   // start: with no line in the file
@@ -134,6 +134,7 @@ static void s_set(int id, float v) {
     case S_APPLY: g_restart = pfg_can_restart(); break;
     case S_REPORT: report_click(); break;
     case S_MEASURE: me_click(); break;
+    case S_PROFILE: pr_click(); break;
     case S_SHOT: g_shot_wanted = 1; g_shot_due = GetTickCount64() + 4000; break;
     }
     for (const MenuItem *t = ITEMS; t < ITEMS + g_nitems; t++) if (t->id == id && t->key) { g_log(t->get ? "F11 menu: %s %g" : "F11 menu: %s", t->key, t->get ? s_get(id) : 0); break; }
@@ -159,6 +160,7 @@ static void s_info(int id, wchar_t *o, int n) {
         else if (g_look.waits) _snwprintf(o, n, L"%.0f real fps, the graphics card is the limit: %.0f %% of the mode's size", 1000 / g_look.every, 100 * share() / mode_share());
         else _snwprintf(o, n, L"%.0f real fps, the processor is the limit: a smaller size would not help", 1000 / g_look.every);
         break;
+    case 9: _snwprintf(o, n, L"%ls", g_pr.text); break;
     case 8: _snwprintf(o, n, L"%ls", g_me.text[0] ? g_me.text : L"not run yet"); break;
     case 7: _snwprintf(o, n, L"%u timeouts in %u frames", pfg_late_frames(), pfg_frames_made()); break;
     }
@@ -278,12 +280,14 @@ const MenuItem ITEMS[] = {
     TOGGLE(5, "necount", L"NoExcuse counter", 0, ne_on, MENU_RESTART, L"NoExcuse's own line: multiplier, fps, GPU time." RS) S_NECNT},
     ACTION(5, "apply3", L"Restart frame generation", s_on, 0, L"Applies what is changed here, now. Pacing can be a little worse until the next game start.") S_APPLY},
     ACTION(5, "measure", L"Draw test", NULL, 0, L"What could culling save here? 30 s, the picture goes wrong on purpose. Close the menu, stand still.") S_MEASURE},
+    ACTION(5, "profile", L"Profiler", NULL, 0, L"Where does Arma spend its time? 30 s, a little slower meanwhile. Close the menu, stand still.") S_PROFILE},
     ACTION(5, "shot", L"Save FSR picture", NULL, 0, L"4 seconds after the click, so close the menu and move: the picture without the HUD (Pace\\shots\\fsr_<n>.bmp) and what FSR got in 4 frames (.raw, 320 MB).") S_SHOT},
     HEAD(5, L"NOW"),
     INFO(5, L"Render", 1),
     INFO(5, L"Running", 2),
     INFO(5, L"Culling", 5),
     INFO(5, L"Draw test", 8),
+    INFO(5, L"Profiler", 9),
     ACTION(5, "devreset", L"Reset Dev settings", NULL, 0, L"Everything on the Dev tabs back to its default.") S_DEVRESET},
 };
 static void panel_header(wchar_t *o, int n) {
