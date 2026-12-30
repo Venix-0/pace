@@ -36,6 +36,14 @@ static void rtx_start(const char *from) {
         else CHECK(g_upscaler == 1 && g_gen == 0 && !pfg_generator() && ini_num(&g_ini, "upscaler", 9) == 1 && ini_num(&g_ini, "generator", 9) == 0 && strstr(said, "failed with DLSS"), "not XeSS (its file is there) after a crash: %d %d %s", g_upscaler, g_gen, said);
         pace_off();
     }
+    // only its frame generation takes the helper down, when the window has its picture already: upscaling stays DLSS, at the start and from the menu
+    for (int menu = 0; menu < 2; menu++) {
+        SetEnvironmentVariableA("PACE_MOCK", "late"); g_running = 0; g_eng.known = 0; *said = 0; start(menu ? "mode=2\r\nfg=0\r\nupscaler=2\r\ngenerator=2\r\n" : "mode=2\r\nfg=1\r\nupscaler=2\r\ngenerator=2\r\n");
+        CHECK(bridge_on((IUnknown *)dev, window(), 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM) && g_running == 1 && pfg_running(), "late %d: Pace is off: %s", menu, said);
+        if (menu && g_running == 1) { s_set(S_FG, 1); CHECK(g_restart, "no restart for frame generation"); helper_switch(); }
+        CHECK(g_running == 1 && pfg_running() && g_upscaler == 2 && g_gen == 0 && g_fg == 1 && wcsstr(pfg_upscaler_name(), L"DLSS") && pfg_generator() == 0 && pfg_most_generated() >= 1, "late %d: running %d, upscaler %d, generator %d: %s", menu, g_running, g_upscaler, g_gen, said);
+        if (g_running == 1) pace_off();
+    }
 }
 int main(int argc, char **argv) {
     g_log = say;

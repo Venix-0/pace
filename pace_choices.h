@@ -282,10 +282,12 @@ static void room_send(UINT w, UINT h) {   // for what the mode wants, and what A
     else { w = g_out_w; h = g_out_h; }
     pfg_expect_size(min(w + 8, g_out_w), min(h + 8, g_out_h));   // Arma rounds
 }
+static int dlss_drop(void);
 static void helper_switch(void) {
     g_restart = 0;
     room_send(g_render_w, g_render_h);
-    int r = pfg_restart();
+    int r;
+    while ((r = pfg_restart()) < 0 && dlss_drop()) {}
     if (r < 0) { g_log("Pace: the new helper did not start - off until the game restarts"); pace_off(); }
     if (r <= 0) return;
     choices_send();

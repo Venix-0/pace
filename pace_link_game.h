@@ -136,7 +136,9 @@ static int link_run_helper(uint32_t frame) {   // up to 30 s: the first start on
     while (g_link->state == LINK_STARTING && GetTickCount64() - t0 < 30000 && WaitForSingleObject(g_helper, 5) == WAIT_TIMEOUT) {}
     unsigned ms = (unsigned)(GetTickCount64() - t0);
     if (g_link->state != LINK_READY) {
-        g_log("Pace: the helper did not get ready in %u ms (see pfg_helper.log)", ms);
+        DWORD code = 0;
+        GetExitCodeProcess(g_helper, &code);
+        g_log("Pace: the helper did not get ready in %u ms, state %u, exit code 0x%lx (see pfg_helper.log)", ms, g_link->state, code);
         link_end_helper();
         return 0;
     }
@@ -167,7 +169,7 @@ static int link_open(const DXGI_ADAPTER_DESC *ad, DXGI_FORMAT fmt, const wchar_t
     l->magic = LINK_MAGIC; l->version = LINK_VERSION; l->game_pid = GetCurrentProcessId();
     l->width = g_w; l->height = g_h; l->format = fmt;
     l->adapter_lo = ad->AdapterLuid.LowPart; l->adapter_hi = ad->AdapterLuid.HighPart;
-    l->window = (uint64_t)(UINT_PTR)g_game_window;
+    l->window = (uint64_t)(UINT_PTR)(g_child ? g_child : g_game_window);
     l->vsync = 1;
     g_link = l;
     return _snwprintf(g_command, 3 * MAX_PATH, L"\"%ls\" \"%ls\" \"%ls\"", exe, g_prefix, log_dir) > 0;

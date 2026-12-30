@@ -141,7 +141,17 @@ static HRESULT STDMETHODCALLTYPE on_present(IDXGISwapChain *sc, UINT sync, UINT 
     if (g_in_present) {
         char who[MAX_PATH];
         if (!g_presents_inside++) { module_name(module_of(__builtin_return_address(0)), who); g_log("Pace: Present called inside a Present by %s - it goes straight to DXGI", who); }
-        return g_present_dxgi ? g_present_dxgi(sc, sync, flags) : S_OK;
+        if (g_in_present > 2) return S_OK;   // the overlay sits inside DXGI's own Present too: its other door, once, then no more
+        IDXGISwapChain1 *one = NULL;
+        HRESULT hr = S_OK;
+        g_in_present++;
+        if (g_in_present == 2) { if (g_present_dxgi) hr = g_present_dxgi(sc, sync, flags); }
+        else if (SUCCEEDED(IDXGISwapChain_QueryInterface(sc, &iid_swapchain1, (void **)&one))) {
+            hr = IDXGISwapChain1_Present1(one, sync, flags, &(DXGI_PRESENT_PARAMETERS){0});
+            IDXGISwapChain1_Release(one);
+        }
+        g_in_present--;
+        return hr;
     }
     g_in_present = 1;
     HRESULT hr = game_present(sc, sync, flags);

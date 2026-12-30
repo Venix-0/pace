@@ -58,14 +58,21 @@ static void setup_first(HWND window, UINT w, UINT h) {   // before the helper st
     ini_put(&g_ini, "setup", NULL);
     settings_keep();
 }
-// The helper failed while it used DLSS: go on without. It can be picked again in the menu. 0: it was not DLSS
+// The helper failed while it used DLSS: go on without its frame generation, and if that was not it, without its upscaling. Both can
+// be picked again in the menu. 0: it was not DLSS
+static char *log_text(const wchar_t *name);
 static int dlss_drop(void) {
     if (g_upscaler != 2 && g_gen != 2) return 0;
-    if (g_upscaler == 2) g_upscaler = upscaler_ready(1);
-    if (g_gen == 2) g_gen = 0;
+    char *t = log_text(L"pfg_helper.log");   // the next helper may empty it
+    for (char *line = t ? strtok(t, "\r\n") : NULL; line; line = strtok(NULL, "\r\n"))
+        if (strstr(line, "NVIDIA") || strstr(line, "FAILED") || strstr(line, "CRASH") || strstr(line, "LOST")) g_log("  helper: %.300s", line);
+    free(t);
+    int gen = g_gen == 2 && (g_fg || g_upscaler != 2);   // off, it was not even loaded
+    if (gen) g_gen = 0;
+    else g_upscaler = upscaler_ready(1);
     pfg_set_upscaler((unsigned)g_upscaler);
     pfg_set_generator((unsigned)g_gen);
-    g_log("Pace: the helper failed with DLSS: %s and AMD's frame generation instead. DLSS can be picked again in the menu", g_upscaler ? "XeSS" : "FSR");
+    g_log("Pace: the helper failed with DLSS: %s instead. DLSS can be picked again in the menu", gen ? "AMD's frame generation" : g_upscaler ? "XeSS" : "FSR");
     settings_keep();
     return 1;
 }

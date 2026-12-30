@@ -9,7 +9,7 @@
 int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UINT w, UINT h, DXGI_FORMAT back_buffer_format,
               const wchar_t *helper_exe, const wchar_t *log_dir, uint32_t generate, void (*log)(const char *fmt, ...));   // 1 on, 0 off
 void pfg_stop(void);
-int pfg_restart(void);       // a new helper in place of a running or lost one: 1 done, 0 not possible, -1 it did not start (off now)
+int pfg_restart(void);       // a new helper in place of a running or lost one: 1 done, 0 not possible, -1 it did not start: call it again with other settings, or pfg_stop
 int pfg_can_restart(void);
 int pfg_running(void);        // running and the helper alive
 int pfg_helper_lost(void);   // was running and the helper is gone

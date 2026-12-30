@@ -148,6 +148,7 @@ static __typeof__(((ID3D11DeviceContextVtbl *)0)->CopyResource) other_cr_was; st
 static HRESULT(STDMETHODCALLTYPE *other_present_was)(IDXGISwapChain *, UINT, UINT); static int inside;
 static HRESULT STDMETHODCALLTYPE other_present(IDXGISwapChain *sc, UINT s, UINT f) { return other_present_was(sc, s, f); }
 static HRESULT(STDMETHODCALLTYPE *loop_was)(IDXGISwapChain *, UINT, UINT); static HRESULT STDMETHODCALLTYPE loop(IDXGISwapChain *sc, UINT s, UINT f) { if (inside++ < 3) IDXGISwapChain_Present(sc, s, f); return loop_was(sc, s, f); }
+static int deep; static HRESULT STDMETHODCALLTYPE round_and_round(IDXGISwapChain *sc, UINT s, UINT f) { return deep++ < 1000 ? IDXGISwapChain_Present(sc, s, f) : S_OK; }   // an overlay inside DXGI's own Present
 static HWND window(void) {
     WNDCLASSW c = {.lpfnWndProc = DefWindowProcW, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"hooks_test"}; RegisterClassW(&c);
     return CreateWindowExW(0, c.lpszClassName, L"", WS_POPUP, 0, 0, W, H, NULL, NULL, c.hInstance, NULL);
@@ -273,6 +274,7 @@ int main(int argc, char **argv) {
     IDXGISwapChain_GetDesc(sc3, &is); CHECK(is.OutputWindow != w, "the new one is on the game's window"); OK(IDXGISwapChain_Present(sc3, 0, 0)); CHECK(fallbacks == 1 && presents == 44, "the frame without the helper");
     // a Present that leads back into itself
     loop_was = (void *)dxgi_present; dxgi_present = loop; OK(IDXGISwapChain_Present(sc2, 0, 0)); CHECK(inside == 1 && g_presents_inside == 1, "a Present inside a Present: %d, %u", inside, g_presents_inside);
+    { __typeof__(g_present_dxgi) was = g_present_dxgi; g_present_dxgi = round_and_round; OK(IDXGISwapChain_Present(sc3, 0, 0)); CHECK(deep >= 1 && deep <= 2, "an overlay leads back %d times", deep); g_present_dxgi = was; }
     ID3D11Device *d4; ID3D11DeviceContext *c4; IDXGISwapChain *sc4; sd.OutputWindow = window(); OK(D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &sd, &sc4, &d4, NULL, &c4)); dxgi_present = loop_was; OK(IDXGISwapChain_Present(sc4, 0, 0));
     if (bad || argc > 1) puts(logs);
     puts(bad ? "hooks_test FAILED" : "hooks_test passed");

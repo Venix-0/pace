@@ -163,6 +163,7 @@ static Result fg_options(const sl::ViewportHandle &v, const sl::DLSSGOptions &o)
 }
 static Result fg_state(const sl::ViewportHandle &, sl::DLSSGState &s, const sl::DLSSGOptions *)
 {
+    if (!strcmp(mode, "late")) TerminateProcess(GetCurrentProcess(), 4);   /* the swapchain is there by now */
     bool on = fg_set && fg.mode == sl::DLSSGMode::eOn;
     s.numFramesToGenerateMax = 5;
     s.numFramesActuallyPresented = on ? fg.numFramesToGenerate + 1 : 1;

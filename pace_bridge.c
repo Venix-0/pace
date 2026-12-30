@@ -19,6 +19,7 @@ static ID3D11Device *g_dev;
 static ID3D11DeviceContext4 *g_ctx;
 static HWND g_game_window;   // kept after pfg_stop for the fallback
 static UINT g_w, g_h;
+static HWND g_child;   // the picture's own window in the game's, from the second helper on
 #include "pace_link_game.h"
 
 #define DROP(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
@@ -254,7 +255,6 @@ static float g_range[2] = {0, 1};
 static volatile LONG64 g_mark;
 static int (*g_motion)(ID3D11Resource *, float, float);
 static ID3D11ShaderResourceView *g_gun[4], *g_lens[4];
-static HWND g_child;
 static wchar_t g_gpu[128];
 
 // ---- Settings
@@ -937,6 +937,9 @@ int pfg_start(ID3D11Device *dev, ID3D11DeviceContext *ctx, HWND game_window, UIN
     forget();
     g_scene = g_begun = g_writable = g_vpd_set = g_reactive_clean = 0;
     g_first = 1;
+    static HWND used;   // Windows refuses a second process' swapchain on a window, even when the first has died
+    if (used == game_window) g_child = child_window();
+    used = game_window;
     if (!start(back_buffer_format, helper_exe, log_dir, generate)) { pfg_stop(); return 0; }
     return g_active = 1;
 }
@@ -945,15 +948,13 @@ int pfg_restart(void) {
     link_end_helper();
     pace_engine_swap();
     close_window(&g_child);
-    g_child = child_window();   // Windows refuses a second process' swapchain on a window
+    g_child = child_window();   // as in pfg_start
     g_link->window = (uint64_t)(UINT_PTR)(g_child ? g_child : g_game_window);
     forget();
     g_scene = 0;   // the old helper had it
     g_first = g_writable = 1;
     wants_send();
-    if (link_run_helper(g_frame)) return 1;
-    pfg_stop();
-    return -1;
+    return link_run_helper(g_frame) ? 1 : -1;
 }
 int pfg_running(void) { return g_active && !g_lost; }
 int pfg_can_restart(void) { return pfg_running(); }
