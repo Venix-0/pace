@@ -580,6 +580,9 @@ static bool configure_generation(bool on, uint64_t id, const FfxApiResource &hud
 #endif
     c.frameGenerationCallback = generate_frames;
     c.frameGenerationEnabled = on;
+#ifdef PACE_TEST_GENERATED                 /* link_test 7 looks at them */
+    c.onlyPresentGenerated = true;
+#endif
     c.HUDLessColor = hudless;
     c.generationRect = {0, 0, (int32_t)out_w, (int32_t)out_h};
     c.frameID = id;

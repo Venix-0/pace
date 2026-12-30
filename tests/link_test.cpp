@@ -4,7 +4,7 @@
    link_test <scenario 1..9 | all> [width height] [options]     exit code 0: all checks passed
      vk: pace_helper_vk.exe instead, without scenario 3 (NoExcuse has no Vulkan version)
      up=<0|1> fg=<0|1>: the upscaler and the frame generation to ask for, got=, fgot=: what must run, if another; aside: the window off the screen
-     7, not in all: the generated pictures themselves; for a helper built with -DPACE_TEST_GENERATED, with fg=1
+     7, not in all: the generated pictures themselves; for a helper built with -DPACE_TEST_GENERATED
      measure options: gen=<0..6> vsync=<0|1> limit=<us> fps=<n> burn=<threads> load=<shader loops> secs=<n> scale=<render size in %> noexcuse */
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #define NOMINMAX
@@ -911,7 +911,7 @@ static void scenario7()
             q[k] = psnr(shown, read_back(g.truth.t));
         }
         printf(" camera path at %.0f frames a second: PSNR against the frame before %.1f, halfway %.1f, the last one %.1f dB\n", fps, q[0], q[1], q[2]);
-        check(q[1] > 33, "the picture halfway, PSNR dB", q[1]);   /* 33.6 and 34.2; with the motion reversed 32.3 and 32.7 */
+        check(q[1] > (want_fg ? 33 : 32), "the picture halfway, PSNR dB", q[1]);   /* XeSS 33.6 and 34.2, with the motion reversed 32.3 and 32.7; AMD 32.8 and 33.5, reversed 30.5 and 30.1 */
         check(q[1] > std::max(q[0], q[2]) + 2, "nearer to halfway than to either frame, by dB", q[1] - std::max(q[0], q[2]));
         size_t at = ((size_t)(height - height * 3 / 40) * width + width / 2) * 4;
         check(abs(shown[at] - 255) < 12 && abs(shown[at + 1] - 204) < 12 && abs(shown[at + 2] - 26) < 12, "the interface's bar is there, red", shown[at]);
