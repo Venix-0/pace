@@ -67,7 +67,7 @@ static ID3D11Resource *backbuffer(void) {   // to be released
     return bb;
 }
 static const void *g_bb;                // its address, learned once a frame
-static int g_at_backbuffer, g_at_world;          // the back buffer is bound; the main view's depth is
+static int g_at_backbuffer, g_at_world, g_at_shadow;   // the back buffer is bound; the main view's depth is; a square depth, a shadow map's
 static unsigned g_draws_here;             // draws since the targets changed
 static ID3D11Resource *g_world_depth;   // one reference held
 static unsigned g_world_frame = ~0u, g_scene_done = ~0u;   // when the depth was last bound; when the scene was last finished
@@ -79,7 +79,7 @@ static void bb_learn(void) {
     if (bb) ID3D11Resource_Release(bb);
 }
 static void targets_changed(ID3D11RenderTargetView *colour, ID3D11DepthStencilView *depth) {
-    g_at_backbuffer = g_at_world = g_on_camera = 0;   // the weapon's projection holds for its own targets only
+    g_at_backbuffer = g_at_world = g_at_shadow = g_on_camera = 0;   // the weapon's projection holds for its own targets only
     g_draws_here = 0;
     if (colour) {
         ID3D11Resource *r;
@@ -101,6 +101,7 @@ static void targets_changed(ID3D11RenderTargetView *colour, ID3D11DepthStencilVi
     // The game's render size is its largest depth with the screen's shape: not the shadows' (square). Used from the next frame on
     UINT64 a = (UINT64)d.Width * g_out_h, b = (UINT64)d.Height * g_out_w;
     if (a + g_out_w >= b && a <= b + g_out_w && d.Width > g_seen_w) { g_seen_w = d.Width; g_seen_h = d.Height; }
+    g_at_shadow = d.Width == d.Height;
     if (d.Width != g_render_w || d.Height != g_render_h) return;
     g_at_world = 1;
     static int said;
@@ -152,6 +153,7 @@ static void STDMETHODCALLTYPE on_samplers(ID3D11DeviceContext *c, UINT start, UI
 }
 #include "pace_motion.h"
 #include "pace_culling.h"
+#include "pace_measure.h"
 #include "pace_weapon.h"
 #include "pace_lowres.h"
 
@@ -198,9 +200,10 @@ static inline void hooks_check(ID3D11DeviceContext *c) {   // are they still our
 static inline void on_draw(ID3D11DeviceContext *c, unsigned kind, UINT count, UINT inst, UINT start, INT base, UINT first) {
     const UINT a[5] = {count, inst, start, (UINT)base, first};
     if (c != g_ctx) { mo_redraw(c, kind, a); return; }
+    if (g_me.on == 2 && g_running == 1 && me_draw(c, kind, a)) { hooks_check(c); return; }
     if (g_running != 1 || !(g_at_world || g_at_backbuffer)) { mo_redraw(c, kind, a); hooks_check(c); return; }   // shadows and the like
     mo_draw(c, kind, count, inst, start, base, first);
-    cu_begin(c, kind, count, start, base);
+    if (g_me.on != 2) cu_begin(c, kind, count, start, base);
     CU_CALL(c, mo_redraw(c, kind, a));
     wp_draw(c, kind, a);
     lr_draw(c, kind, a);

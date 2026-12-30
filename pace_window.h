@@ -82,6 +82,7 @@ static void frame_end(void) {   // whoever showed the frame: the next one starts
     static ULONGLONG told;
     g_frame++;
     bb_learn();
+    me_frame();
     cu_frame();
     mo_frame();
     g_on_camera = 0;

@@ -49,7 +49,7 @@ static void auto_scale(void) {   // after each frame
     static LARGE_INTEGER per;
     LARGE_INTEGER t;
     double busy, after, wait, every;
-    if (!g_keep || g_mode == M_OFF || !g_size_ok || g_ask || !pfg_frame_load(&busy, &after, &wait, &every)) return;
+    if (!g_keep || g_me.on || g_mode == M_OFF || !g_size_ok || g_ask || !pfg_frame_load(&busy, &after, &wait, &every)) return;
     if (!per.QuadPart) QueryPerformanceFrequency(&per);
     QueryPerformanceCounter(&t);
     double now = (double)t.QuadPart * 1000 / (double)per.QuadPart, goal = 1000 / (g_most_real > 0 ? fmin(g_keep, g_most_real) : g_keep);
@@ -265,6 +265,8 @@ static void fg_apply(int was) {
     if (g_fg != was && (ne_in() || (g_fg && pfg_generation_left_out()))) g_restart = pfg_can_restart();   // to read its file; to load it at all
     limit_send();
 }
+
+static void me_restore(void) { pfg_set_generated((uint32_t)g_fg); pfg_set_vsync(g_vsync); limit_send(); }   // after the draw test
 
 // ---- All of it to a helper that has just started
 static void choices_send(void) {

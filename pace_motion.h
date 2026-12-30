@@ -31,6 +31,7 @@ typedef struct {
     ID3D11GeometryShader *gs;         // its stream output version, made when first needed
     unsigned rows2, rows4;            // the constants its position is made of, and
     int plain, skinned, dead;         // whether of nothing else (cu_position); moved by bones; no stream output possible
+    int why;                          // if not plain: what else (g_cu_fail)
     int camera;                       // it reads cb2, where the projection is
 } MoShader;
 typedef struct { const void *volatile il; unsigned slots; int inst; } MoLayout;   // a bit per vertex buffer slot, bit 31: not a plain mesh; the slot with instance data, -1 none
@@ -46,6 +47,7 @@ static const MoLayout *mo_layout(ID3D11DeviceContext *c) {   // the bound one; N
     return mo_slot(g_mo_layout, sizeof(MoLayout), MO_LAYOUTS, il, 0);
 }
 static int cu_position(const void *bc, SIZE_T len, unsigned *rows2, unsigned *rows4);
+static __thread int g_cu_fail;   // why it said no (CU_WHY_POS)
 static int mo_reads_cb(const void *code, SIZE_T len, unsigned slot) {   // is that constant buffer declared in the shader?
     const unsigned *w = code;
     if (len < 36 || memcmp(code, "DXBC", 4) || w[7] > 64 || len < 32 + 4 * (SIZE_T)w[7]) return 0;
@@ -77,6 +79,7 @@ static void mo_shader_new(const void *vs, const void *code, SIZE_T len) {
     if (s->code) memcpy(s->code, code, len);
     for (SIZE_T i = 0; i + sizeof bones - 1 <= len && !s->skinned; i++) s->skinned = !memcmp((const char *)code + i, bones, sizeof bones - 1);
     s->plain = cu_position(code, len, &s->rows2, &s->rows4);
+    s->why = g_cu_fail;
     s->camera = mo_reads_cb(code, len, 2);
 }
 typedef HRESULT(STDMETHODCALLTYPE *make_vs_fn)(ID3D11Device *, const void *, SIZE_T, ID3D11ClassLinkage *, ID3D11VertexShader **);

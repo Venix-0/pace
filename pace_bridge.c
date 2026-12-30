@@ -564,7 +564,7 @@ static struct {
     double busy, after, every, wait, was_start, was_given, was_every;   // for pfg_frame_load: the frame before this one
 } g_pace;
 static struct { double work, work_vary, shown, shown_vary, last_work, last_shown; unsigned n, steps; } g_sum;
-static double g_stat[3];
+static double g_stat[3], g_work;   // g_work: the last frame's
 static void pacing_log(double work, double shown) {
     if (work > 250 || shown > 250) { g_sum.last_work = 0; return; }
     if (g_sum.last_work > 0) {
@@ -825,6 +825,7 @@ void pfg_hand_over(ID3D11Resource *backbuffer) {
     ID3D11DeviceContext4_Flush(g_ctx);
 
     double ready = ms_now(), work = ready - g_pace.start;
+    g_work = work;
     int follows = g_scene && g_had_scene;   // so g_pace is this frame's
     give_frame();
     double given = ms_now();
@@ -1005,6 +1006,7 @@ int pfg_frame_load(double *busy, double *after, double *wait, double *every) {
     *after = g_pace.after - (g_link ? g_link->upscale_gpu_us / 1000.0 : 0);
     return pfg_running() && g_pace.every > 0;
 }
+double pfg_last_work(void) { return g_work; }
 double pfg_screen_rate(HWND window) { return screen_rate(window); }
 double pfg_refresh(void) { return g_refresh > 0 ? 1000 / g_refresh : 0; }
 unsigned pfg_most_generated(void) { return g_link ? g_link->max_generate : 0; }

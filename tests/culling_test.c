@@ -277,6 +277,16 @@ int main(int ac, char **av) {
                !drops[0][0] && drops[1][0] && drops[0][1] && !drops[1][1] ? "(works as Direct3D defines it)" : "(NOT IMPLEMENTED BY THIS DRIVER: the pictures below prove nothing about skipping)");
         if (ac > 1 && !strcmp(av[1], "-pred")) return 0;
     }
+    if (ac > 1 && !strcmp(av[1], "-measure")) {   // the draw test (pace_measure.h) in the town: what it says showed nothing against the picture
+        unsigned held[ME_STEPS] = {0}; int shown = 0, all = 0; static unsigned char is[401];
+        g_running = 1; g_me_settle = 150; g_me_look = 200; me_click(); g_me.due = 0;
+        for (int f = 0; g_me.on && f < 200000; f++) { base(); g_cull = CU_OFF; g_drawn = 0; int step = g_me.step, on = g_me.on; scene(0); ID3D11DeviceContext_Flush(ctx); if (on == 2) held[step] = g_me.held[step]; if (!all) { grab(0); all = (int)g_drawn; for (int i = 0; i < W * H; i++) is[px[0][i] & 0xffff] = 1; for (int i = 1; i < 401; i++) shown += is[i]; } g_frame++; me_frame(); cull_frame(); }
+        unsigned draws = 0, none = 0; for (int i = 0; i < MC_N; i++) { draws += g_me.k[i].draws; none += g_me.k[i].none; }
+        int main_ = (int)(draws / g_me.looks), hid = (int)(none / g_me.looks), sh = (int)(g_me.shadow_draws / g_me.looks), ok = !g_me.on && main_ + sh == all && hid <= main_ - shown && hid * 2 > main_ - shown && !held[ME_PLAIN] && held[ME_VIEW] && held[ME_CARD] && held[ME_SHADOW] && held[ME_BOTH] > held[ME_VIEW];
+        printf("%s: %d draws in the main view, %d of them in the picture, %d said to show nothing; %d into the shadows; %ls\n", ok ? "ok" : "FAILED", main_, shown, hid, sh, g_me.text);
+        for (int i = 0; i < ME_STEPS; i++) printf("  step %d: %.3f ms a frame, %.0f draws held back\n", i, g_me.sum_every[i] / g_me.rounds[i], g_me.held[i] / (double)g_me.frames[i]);
+        return !ok;
+    }
     run("warm-up: slow turn", 220, st_slow);
     for (s_prepass = 0; s_prepass < 2; s_prepass++) {
         printf("-- %s\n", s_prepass ? "with a depth prepass" : "front to back, no prepass");

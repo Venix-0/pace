@@ -125,7 +125,10 @@ static int cu_operand(const unsigned *t, unsigned n, CuOp *o, unsigned char live
     o->words = k;
     return k <= n;
 }
+static const char *const CU_WHY_POS[8] = {"not understood", "constant buffer", "constants picked by a number, buffer", "texture or buffer in slot", "too many loops", "not placed by the object's rows", "another row of buffer", "other kind of register"};
+static int cu_fail(int what, unsigned n) { g_cu_fail = what << 8 | (int)min(n, 255u); return 0; }
 static int cu_position(const void *bc, SIZE_T len, unsigned *rows2, unsigned *rows4) {   // 1: only from allowed things
+    g_cu_fail = 0;
     const unsigned *w = bc, *t = NULL;
     unsigned n = 0, pos = ~0u, ni = 0, flow = 0;
     *rows2 = *rows4 = 0;
@@ -175,17 +178,17 @@ static int cu_position(const void *bc, SIZE_T len, unsigned *rows2, unsigned *ro
                 case 0: if (o[d].reg >= 4096) ok = 0; else live[o[d].reg] |= (unsigned char)o[d].comp; break;
                 case 1: case 4: case 9: case 13: break;   // vertex data, numbers, the shader's own table, null
                 case 2: if (!all) ok = 0; break;
-                case 8: if (o[d].rel || (o[d].reg != 2 && o[d].reg != 4) || o[d].row > (o[d].reg == 2 ? 6u : 14u)) ok = 0; else if (o[d].reg == 2) *rows2 |= 1u << o[d].row; else *rows4 |= 1u << o[d].row; break;
-                default: ok = 0;   // a texture, an indexed register, ...
+                case 8: if (o[d].rel || (o[d].reg != 2 && o[d].reg != 4) || o[d].row > (o[d].reg == 2 ? 6u : 14u)) ok = cu_fail(o[d].rel ? 2 : o[d].reg != 2 && o[d].reg != 4 ? 1 : 6, o[d].reg); else if (o[d].reg == 2) *rows2 |= 1u << o[d].row; else *rows4 |= 1u << o[d].row; break;
+                default: ok = o[d].type == 7 ? cu_fail(3, o[d].reg) : cu_fail(7, o[d].type);   // a texture, an indexed register, ...
                 }
             }
             if (flow || all) again |= flow && memcmp(before, live, sizeof before) != 0;
         }
         if (!flow) break;
-        if (again && round == 63) ok = 0;
+        if (again && round == 63) ok = cu_fail(4, 0);
     }
     // it must be placed by the object-to-view rows and the projection, else a box taken through them means nothing
-    if ((*rows4 & 0x70) != 0x70 || !(*rows2 & 0xF)) ok = 0;
+    if (ok && ((*rows4 & 0x70) != 0x70 || !(*rows2 & 0xF))) ok = cu_fail(5, 0);
     free(at); free(live);
     return ok;
 }

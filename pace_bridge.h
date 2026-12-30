@@ -51,6 +51,7 @@ void pfg_set_steady(int on);            // even pacing
 void pfg_pacing_stats(double *work, double *shown, double *vary);   // the last logged window: frame time, hand-over interval, its change; ms
 // The frame before the last, ms: from its start until the game's GPU had done it; the part of that after the game's own work,
 // without the upscaler's; how long the game did nothing; since the one before it. 0: not known (yet, no scene, Short queue off)
+double pfg_last_work(void);             // ms from the last frame's start to its hand-over, without any waiting of Pace's
 int pfg_frame_load(double *busy, double *after, double *wait, double *every);
 void pfg_set_upscaler(unsigned which);   // 0 FSR, 1 XeSS, 2 DLSS; from the next helper on. FSR takes over for one that cannot run
 const wchar_t *pfg_upscaler_name(void);  // the one in use

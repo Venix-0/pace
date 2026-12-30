@@ -221,6 +221,17 @@ int main(int argc, char **argv) {
     }
     printf("the camera's motion for things from 2 m on: off by %.4f px on average, %.4f at worst\n", sum / nsum, worst); CHECK(worst < .02, "the camera's motion");
 
+    // the draw test: every step holds back what it says, the picture and the limits are the game's again afterwards
+    {
+        Eye e = {{60030, 14, 58000}, 0}; int seen[ME_STEPS] = {0}, n = 0, was = presents; unsigned draws = 0, none = 0;
+        quiet = 1; g_me_settle = 60; g_me_look = 100; me_click(); CHECK(g_me.on == 1, "not waiting"); g_me.due = 0;
+        for (ULONGLONG t0 = GetTickCount64(); g_me.on && GetTickCount64() - t0 < 90000; n++) { if (g_me.on == 2) seen[g_me.step]++; frame(1 + n % 3, &e, 60, 0); IDXGISwapChain_Present(sc, 0, 0); if (g_me.on == 2) { CHECK(g_me.held[ME_PLAIN] == 0, "held back while all is drawn"); } }
+        CHECK(!g_me.on, "the draw test does not end"); for (int i = 0; i < ME_STEPS; i++) CHECK(seen[i] > 8 && g_me.rounds[i] == ME_ROUNDS, "step %d: %d frames, %d rounds", i, seen[i], g_me.rounds[i]);
+        for (int i = 0; i < MC_N; i++) { draws += g_me.k[i].draws; none += g_me.k[i].none; }
+        CHECK(g_me.looks == ME_ROUNDS && draws / g_me.looks >= 60 && draws / g_me.looks <= 62, "%u looks, %u draws", g_me.looks, draws);
+        printf("draw test: %d frames, %u draws looked at, %u showed nothing: %ls\n", n, draws, none, g_me.text);
+        quiet = 0; presents = was;
+    }
     // samplers: sharper by the render scale and the menu's; through many positions of its slider
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &r_scene, d_scene);
     for (int i = 0; i < 700; i++) {
