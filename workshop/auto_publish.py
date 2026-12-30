@@ -167,7 +167,9 @@ def pack(src, item, tracked):
         if p.is_file() and p.parent.name != 'licenses' and (p.suffix in ('.bat', '.ps1', '.txt') or p.name == 'LICENSE'):
             t = p.read_bytes()
             p.write_bytes((t[3:] if t.startswith(b'\xef\xbb\xbf') else t).replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
-    (item / 'addons' / 'pace_workshop.pbo').write_bytes(pbo([(f, (src / 'workshop' / 'addon' / f).read_bytes()) for f in ('config.cpp', 'fn_start.sqf')]))
+    addon = src / 'workshop' / 'addon'
+    names = sorted(str(p.relative_to(addon)).replace('/', '\\') for p in addon.rglob('*') if p.is_file())
+    (item / 'addons' / 'pace_workshop.pbo').write_bytes(pbo([(f, (addon / f.replace('\\', '/')).read_bytes()) for f in names]))
     found = {str(p.relative_to(item)) for p in item.rglob('*') if p.is_file() and p.read_bytes()[:2] == b'MZ'}
     if found != programs:
         raise Wrong(f'the programs in the item are not the ones expected: {sorted(found ^ programs)}')

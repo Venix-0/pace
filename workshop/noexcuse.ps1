@@ -1,5 +1,5 @@
 # Downloads NoExcuse-FG by versodv from its author's releases page into the Pace folder in Arma's folder. Copyright (c) 2026 Venix. MIT licence.
-# Run by Pace's first start (-Yes: the player has just accepted its licence there) or by NoExcuse.bat. The game waits until it ends.
+# Run by Pace's first start (-Yes: the player has just accepted its licence there) or by NoExcuse.bat. The game waits until it ends, 5 minutes at most.
 param([string]$Game, [switch]$Yes)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads many times slower

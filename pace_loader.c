@@ -1,6 +1,7 @@
 // dinput8.dll in the game folder. Arma asks for DirectInput by that name, so this is loaded before the game's own start runs:
 // it starts Pace and hands DirectInput on to Windows. Copyright (c) 2026 Venix.
-// From the Workshop the same file is pace_game.dll in the mod's folder, and workshop\pace_start.c loads it as early.
+// From the Workshop the same file is pace_game.dll in the mod's folder: workshop\pace_start.c loads it a little later, still before
+// the game's window, and it takes the place of DirectInput in the game's imports.
 #include <windows.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -9,6 +10,7 @@
 
 int pace_install(HMODULE game, const wchar_t *dir, void (*log)(const char *fmt, ...));   // pace_core.c
 void pace_directinput(void *made);
+void *pace_hook_directinput(HMODULE game, void *ours);
 
 // ---- pace.log. Open all the time, for others to read too; a line is one write, so lines of several threads do not mix and the
 // last one is there after a crash
@@ -48,8 +50,18 @@ static void log_open(const wchar_t *path) {
 }
 
 // ---- The only function of dinput8.dll that Arma imports. The real one is loaded at the first call: not allowed in DllMain
+typedef HRESULT(WINAPI *make_fn)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
+static make_fn g_before;   // from the Workshop: what the game had there, Windows' own or another mod's
 HRESULT WINAPI pace_DirectInput8Create(HINSTANCE who, DWORD version, REFIID id, void **out, IUnknown *outer) {
-    static HRESULT(WINAPI *windows)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
+    static make_fn windows;
+    static __thread int inside;   // the one before may call this one again: the dinput8.dll of Pace's first Workshop version does
+    if (g_before && !inside) {
+        inside = 1;
+        HRESULT r = g_before(who, version, id, out, outer);
+        inside = 0;
+        if (r == S_OK && out) pace_directinput(*out);
+        return r;
+    }
     if (!windows) {
         wchar_t p[MAX_PATH + 16];   // by its whole path: the bare name is this DLL
         UINT n = GetSystemDirectoryW(p, MAX_PATH);
@@ -57,7 +69,7 @@ HRESULT WINAPI pace_DirectInput8Create(HINSTANCE who, DWORD version, REFIID id, 
         if (!windows) return E_FAIL;
     }
     HRESULT hr = windows(who, version, id, out, outer);
-    if (hr == S_OK && out) pace_directinput(*out);
+    if (hr == S_OK && out && !inside) pace_directinput(*out);
     return hr;
 }
 
@@ -121,8 +133,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, void *unused) {
     // BattlEye lets no unknown DLL into the game. Pace does nothing to get past it
     if (GetModuleHandleW(L"BEClient_x64.dll")) say("Pace: BattlEye runs, so Pace stays off. Start the game without BattlEye to use it");
     else {
-        if (_wcsicmp(dir, files)) bring(files, dir);
-        pace_install(game, dir, say);
-    };
+        int workshop = _wcsicmp(dir, files) != 0;
+        if (workshop) bring(files, dir);
+        if (pace_install(game, dir, say) && workshop) g_before = (make_fn)pace_hook_directinput(game, (void *)pace_DirectInput8Create);
+    }
     return TRUE;
 }

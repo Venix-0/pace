@@ -1,7 +1,8 @@
 // The Workshop item's start (workshop\pace_start.c) in a made-up Arma folder, build\workshop test: this program is also the game,
 // as arma3_x64.exe, which has dinput8.dll among its imports as Arma does. Run after build.bat, from Pace's folder. Checked:
-// asked once, added, NoExcuse offered on a Radeon, one restart with the same command line, folder and environment, after the first game has ended; Pace runs only
-// when its mod is ticked; every other dinput8.dll is treated as it should be; nothing is written into the mod's folder.
+// Pace starts from the mod's folder without a file beside the game and without a restart, and gets the game's DirectInput; NoExcuse is
+// offered once on a Radeon; the first version's dinput8.dll is removed, the one from GitHub after a question, another mod's never;
+// nothing is written into the mod's folder. With build\start_1.2.4.dll, the first version's pace_x64.dll, also the change from it.
 #define COBJMACROS
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
@@ -37,20 +38,26 @@ static int game(void) {
     wchar_t cwd[MAX_PATH], ext[MAX_PATH], yes[8] = L"", mark[8] = L"";
     HANDLE other = OpenMutexW(SYNCHRONIZE, FALSE, L"pace_workshop_test"), mine = CreateMutexW(NULL, FALSE, L"pace_workshop_test");
     IDirectInput8W *di = NULL;
+    char out[1024] = "", check[1024] = "", again[1024] = "";
+    int called = 0;
+    if (GetEnvironmentVariableW(L"TEST_EXT", ext, MAX_PATH)) {   // as the mod's scripts do it: boot before the window, check later
+        void (*call)(char *, unsigned, const char *) = (void *)GetProcAddress(LoadLibraryW(ext), "RVExtension");
+        GetEnvironmentVariableW(L"TEST_YES", yes, 8);
+        CreateThread(NULL, 0, clicker, (void *)(UINT_PTR)(*yes == L'1'), 0, NULL);
+        if (GetEnvironmentVariableW(L"TEST_LATE", NULL, 0)) call(out, sizeof out, "check");
+        else { call(out, sizeof out, "boot"); call(again, sizeof again, "boot"); call(check, sizeof check, "check"); called = !strcmp(out, again) && !strcmp(out, check); }
+    }
     HRESULT hr = DirectInput8Create(GetModuleHandleW(NULL), DIRECTINPUT_VERSION, &IID_IDirectInput8W, (void **)&di, NULL);
+    // Pace has it when the object's CreateDevice is in Pace's DLL
+    HMODULE owner = NULL; wchar_t whose[MAX_PATH] = L"";
+    if (di) GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(void *)di->lpVtbl->CreateDevice, &owner);
+    GetModuleFileNameW(owner, whose, MAX_PATH);
     GetCurrentDirectoryW(MAX_PATH, cwd);
-    GetEnvironmentVariableW(L"TEST_YES", yes, 8);
     GetEnvironmentVariableW(L"TEST_MARK", mark, 8);
-    note(L"start pace=%d extra=%d di=%d alone=%d wait=%d mark=%ls cwd=%ls line=%ls\n", GetModuleHandleW(L"pace_game.dll") != NULL, GetFileAttributesW(L"Pace\\ne_done.txt") != INVALID_FILE_ATTRIBUTES, hr == S_OK, !other, GetEnvironmentVariableW(L"PACE_WAIT", NULL, 0) != 0, mark, cwd, GetCommandLineW());
+    note(L"start pace=%d keys=%d same=%d extra=%d di=%d alone=%d wait=%d mark=%ls cwd=%ls line=%ls\n", GetModuleHandleW(L"pace_game.dll") != NULL, wcsstr(whose, L"\\pace_game.dll") != NULL, called, GetFileAttributesW(L"Pace\\ne_done.txt") != INVALID_FILE_ATTRIBUTES, hr == S_OK, !other, GetEnvironmentVariableW(L"PACE_WAIT", NULL, 0) != 0, mark, cwd, GetCommandLineW());
     // what Pace hooks in the game's imports has to be among them
     if (mine == NULL) { D3D11CreateDevice(0, 0, 0, 0, 0, 0, 0, 0, 0, 0); CreateDXGIFactory(&IID_IDXGIFactory, 0); MSG m; PeekMessageA(&m, 0, 0, 0, 0); GetRawInputData(0, 0, 0, 0, 0); }
-    if (GetEnvironmentVariableW(L"TEST_EXT", ext, MAX_PATH)) {
-        void (*call)(char *, unsigned, const char *) = (void *)GetProcAddress(LoadLibraryW(ext), "RVExtension");
-        char out[1024] = "";
-        CreateThread(NULL, 0, clicker, (void *)(UINT_PTR)(*yes == L'1'), 0, NULL);
-        if (call) call(out, sizeof out, "start");
-        note(L"says boxes=%ld %hs\n", boxes, call ? out : "NO EXTENSION");
-    }
+    if (*out) note(L"says boxes=%ld %hs\n", boxes, out);
     note(L"end\n");
     return 0;
 }
@@ -123,64 +130,68 @@ int wmain(void) {
     printf("a Radeon: %s\n", radeon ? "yes, NoExcuse is offered" : "no, NoExcuse is not offered");
     unsigned long long before = folder(mod);
     _snwprintf(args, 2048, L"-noSplash \"-mod=" MODS L"\" -name=\"A B\"", arma);
+    #define ON(boxes, words) (play(args, yes, 1) == 1 && wcsstr(got, L"start pace=1 keys=1 same=1") && wcsstr(got, L"boxes=" boxes) && wcsstr(got, words))
+    int yes = 0;
 
-    // the first start
-    CHECK(play(args, 0, 1) == 1 && wcsstr(got, L"boxes=1") && wcsstr(got, L"said no") && !have(dll), "no: %ls", got);
-    CHECK(play(args, 1, 1) == 2 && count(L"boxes=") == 1 && wcsstr(got, L"boxes=0 started"), "yes: %ls", got);
-    CHECK(same(dll, at(mod, L"pace_x64.dll")), "not added");
-    CHECK(count(L"alone=1") == 2, "the new game did not wait for the old one: %ls", got);
-    CHECK(count(L"wait=0") == 2, "PACE_WAIT is left: %ls", got);
-    CHECK(count(L"mark=kept") == 2 && count(args) == 2 && count(L"\\Arma 3 line=") == 2, "not the same start: %ls", got);
-    CHECK(wcsstr(got, L"start pace=0") && wcsstr(got, L"start pace=1"), "Pace after the restart: %ls", got);
+    // the first start: no file beside the game, no restart
+    CHECK(play(args, 0, 1) == 1 && wcsstr(got, L"start pace=1 keys=1 same=1") && wcsstr(got, radeon ? L"boxes=1 started" : L"boxes=0 started"), "the first start: %ls", got);
+    CHECK(!have(dll) && !have(at(arma, L"dinput8.dll.pace_old")), "a dinput8.dll is in the game's folder");
+    CHECK(wcsstr(got, L"extra=0"), "NoExcuse came after a No: %ls", got);
     CHECK(logged("from the Workshop: ") && logged("Pace: ready"), "Pace did not start, see pace.log");
-    CHECK(count(L"extra=1") == radeon && !wcsstr(got, L"start pace=0 extra=1"), "the new game did not wait for the download, or it was not offered: %ls", got);
     CHECK(same(at(mod, L"Pace\\pace_helper.exe"), at(arma, L"Pace\\pace_helper.exe")) && same(at(mod, FG), at(arma, FG)) && same(at(mod, FG), at(arma, FG L".amd-original")), "the programs are not in the game's folder");
     CHECK(have(at(arma, L"Pace\\panel.ini")), "no settings in the game's folder");
 
     // the starts after it
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"pace=1") && wcsstr(got, L"boxes=0 started"), "again: %ls", got);
-    CHECK(play(L"", 1, 0) == 1 && wcsstr(got, L"pace=0") && !have(at(arma, L"pace.log")), "not ticked: %ls", got);
-    CHECK(play(L"-noSplash", 1, 1) == 1 && wcsstr(got, L"boxes=0 not started"), "ticked, but not in -mod: no question, no restart: %ls", got);
-    static const wchar_t *const ON[] = {L"-mod=!Workshop\\@Nothing \"-MOD=!Workshop\\@Pace mod\"", L"-mod=\"!Workshop\\@Pace mod;@Old\"", L"-mod=@Old;\"!Workshop\\@Pace mod\\\" -x", L"\"-mod=;;@Old;!Workshop\\@Pace mod\"", L"-mod= \"-mod=!Workshop/@Pace mod/\""};
-    static const wchar_t *const OFF[] = {L"-mod=!Workshop\\@Pace mod", L"-mod=", L"-mod=;", L"-mod=@Old", L"\"-mod=", L"\"-servermod=!Workshop\\@Pace mod\""};
-    for (int i = 0; i < 5; i++) CHECK(play(ON[i], 1, 0) == 1 && wcsstr(got, L"pace=1"), "should be on: %ls", ON[i]);
-    for (int i = 0; i < 6; i++) CHECK(play(OFF[i], 1, 0) == 1 && wcsstr(got, L"pace=0"), "should be off: %ls", OFF[i]);
+    CHECK(ON(L"0", L"started, see"), "again: %ls", got);
+    CHECK(logged(" 0 files copied"), "copied again without a change");
+    CHECK(play(L"", 1, 0) == 1 && wcsstr(got, L"start pace=0 keys=0") && !have(at(arma, L"pace.log")) && !have(dll), "not ticked: %ls", got);
+    SetEnvironmentVariableW(L"TEST_LATE", L"1");
+    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"start pace=0") && wcsstr(got, L"boxes=0 late"), "another mod took the early start: %ls", got);
+    SetEnvironmentVariableW(L"TEST_LATE", NULL);
+    if (radeon) {   // Yes: Pace starts when the download has ended
+        DeleteFileW(at(arma, L"Pace\\noexcuse_asked.txt")); yes = 1;
+        CHECK(ON(L"1", L"started, see") && wcsstr(got, L"extra=1"), "NoExcuse, yes: %ls", got);
+        CHECK(ON(L"0", L"started, see"), "NoExcuse, asked again: %ls", got);
+        DeleteFileW(at(arma, L"Pace\\noexcuse_asked.txt")); text(at(arma, FG L".noexcuse"), "NoExcuse");
+        CHECK(ON(L"0", L"started, see"), "NoExcuse is there and offered: %ls", got);
+        DeleteFileW(at(arma, FG L".noexcuse")); text(at(arma, L"Pace\\noexcuse_asked.txt"), "");
+    }
     CHECK(folder(mod) == before, "something was written into the mod's folder");
-
-    // an older one of ours: renewed without a question or a restart, though the game uses it. Bytes at the end change nothing else
-    { FILE *f = _wfopen(dll, L"ab"); fputs("older", f); fclose(f); }
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"pace=1") && wcsstr(got, L"boxes=0") && wcsstr(got, L"updated") && same(dll, at(mod, L"pace_x64.dll")), "older: %ls", got);
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"boxes=0 started") && !have(at(arma, L"dinput8.dll.pace_old")), "the old one is left: %ls", got);
 
     // an update by Steam: only what changed is copied, and NoExcuse stays where it is in use
-    CHECK(play(args, 1, 0) == 1 && logged(" 0 files copied"), "copied again without a change");
-    text(at(mod, FG), "AMD number 2"); before = folder(mod);
-    CHECK(play(args, 1, 0) == 1 && logged(" 2 files copied") && same(at(mod, FG), at(arma, FG)), "the update did not come");
+    text(at(mod, FG), "AMD number 2");
+    CHECK(ON(L"0", L"started") && logged(" 2 files copied") && same(at(mod, FG), at(arma, FG)), "the update did not come");
     text(at(arma, FG L".noexcuse"), "NoExcuse"); text(at(arma, FG), "NoExcuse"); text(at(arma, L"Pace\\fg_mfg_on.txt"), "");
     text(at(mod, FG), "AMD, the third"); before = folder(mod);
-    CHECK(play(args, 1, 0) == 1 && logged(" 1 files copied") && same(at(mod, FG), at(arma, FG L".amd-original")) && same(at(arma, FG), at(arma, FG L".noexcuse")), "NoExcuse is lost by an update");
+    CHECK(ON(L"0", L"started") && logged(" 1 files copied") && same(at(mod, FG), at(arma, FG L".amd-original")) && same(at(arma, FG), at(arma, FG L".noexcuse")), "NoExcuse is lost by an update");
     DeleteFileW(at(arma, FG));
-    CHECK(play(args, 1, 0) == 1 && same(at(mod, FG), at(arma, FG)) && !have(at(arma, L"Pace\\fg_mfg_on.txt")), "the DLL is missing and stays so");
-    DeleteFileW(at(arma, L"Pace\\ne_done.txt"));
+    CHECK(ON(L"0", L"started") && same(at(mod, FG), at(arma, FG)) && !have(at(arma, L"Pace\\fg_mfg_on.txt")), "the DLL is missing and stays so");
 
-    // Pace from GitHub: No is remembered, Yes replaces it and keeps the settings
-    copy(L"build\\dinput8.dll", dll); copy(L"build\\pace_helper.exe", at(arma, L"Pace\\pace_helper.exe")); text(at(arma, L"Pace\\panel.ini"), "mode=3\r\nkept=1\r\n");
-    CHECK(play(args, 0, 1) == 1 && wcsstr(got, L"boxes=1") && same(dll, L"build\\dinput8.dll"), "GitHub, no: %ls", got);
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"boxes=0") && same(dll, L"build\\dinput8.dll"), "GitHub, asked again: %ls", got);
+    // the first version's dinput8.dll: it has started this Pace, and is gone after that. At the next start all is as new
+    if (have(L"build\\start_1.2.4.dll")) {
+        copy(L"build\\start_1.2.4.dll", dll);
+        CHECK(ON(L"0", L"started by the first version's") && !have(dll), "the first version's: %ls", got);
+        CHECK(ON(L"0", L"started, see") && !have(at(arma, L"dinput8.dll.pace_old")), "the first version's is left: %ls", got);
+        copy(L"build\\start_1.2.4.dll", dll);   // it did not find the mod
+        CHECK(play(L"-noSplash", 1, 1) == 1 && wcsstr(got, L"start pace=1 keys=1") && wcsstr(got, L"started, see") && !have(dll), "the first version's, not in -mod: %ls", got);
+    } else printf("build\\start_1.2.4.dll is not there: the change from it is not tested\n");
+
+    // Pace from GitHub: runs itself, never twice. No is remembered, Yes removes it and keeps the settings
+    copy(L"build\\dinput8.dll", dll); text(at(arma, L"Pace\\panel.ini"), "mode=3\r\nkept=1\r\n");
+    CHECK(play(args, 0, 1) == 1 && wcsstr(got, L"start pace=0") && wcsstr(got, L"boxes=1") && same(dll, L"build\\dinput8.dll") && logged("Pace: ready"), "GitHub, no: %ls", got);
+    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"start pace=0") && wcsstr(got, L"boxes=0") && same(dll, L"build\\dinput8.dll"), "GitHub, asked again: %ls", got);
     DeleteFileW(at(arma, L"Pace\\workshop_no.txt"));
-    CHECK(play(args, 1, 1) == 2 && wcsstr(got, L"boxes=0 started") && logged("from the Workshop: ") && !wcsstr(got, L"extra=1"), "GitHub, yes, NoExcuse is there and not offered: %ls", got);
+    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"start pace=0") && wcsstr(got, L"boxes=1") && !have(dll), "GitHub, yes: %ls", got);
+    CHECK(ON(L"0", L"started, see") && !have(at(arma, L"dinput8.dll.pace_old")), "GitHub, after it: %ls", got);
     { static char t[4096]; bytes(at(arma, L"Pace\\panel.ini"), t, sizeof t - 1); CHECK(strstr(t, "mode=3") && strstr(t, "kept=1"), "the settings are lost: %s", t); }
 
-    // another mod's: told once, never touched
-    text(at(top, L"other.bin"), "another mod's dinput8.dll"); wchar_t real[MAX_PATH]; GetSystemDirectoryW(real, MAX_PATH); wcscat(real, L"\\dinput8.dll"); copy(real, dll);
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"boxes=1") && same(dll, real), "another mod's: %ls", got);
-    CHECK(play(args, 1, 1) == 1 && wcsstr(got, L"boxes=0") && same(dll, real), "another mod's, told again: %ls", got);
+    // another mod's is never touched, and Pace runs beside it
+    wchar_t real[MAX_PATH]; GetSystemDirectoryW(real, MAX_PATH); wcscat(real, L"\\dinput8.dll"); copy(real, dll);
+    CHECK(ON(L"0", L"started, see") && same(dll, real), "another mod's: %ls", got);
+    DeleteFileW(dll);
 
-    // unsubscribed: the mod's folder is gone, the small file stays and does nothing
-    copy(at(mod, L"pace_x64.dll"), dll);
     CHECK(folder(mod) == before, "something was written into the mod's folder");
-    _snwprintf(cmd, 2048, L"rmdir \"%ls\\!Workshop\\@Pace mod\" & rmdir /s /q \"%ls\"", arma, mod); _wsystem(cmd);
-    CHECK(play(args, 1, 0) == 1 && wcsstr(got, L"pace=0") && !have(at(arma, L"pace.log")), "unsubscribed: %ls", got);
+    _snwprintf(cmd, 2048, L"rmdir \"%ls\\!Workshop\\@Pace mod\"", arma); _wsystem(cmd);   // the junction first
 
     _snwprintf(cmd, 2048, L"rmdir /s /q \"%ls\"", top); if (!failed) _wsystem(cmd);
     printf("workshop: %d checks, %d failed\n", checks, failed);

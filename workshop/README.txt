@@ -2,16 +2,13 @@ PACE - upscaling and frame generation for Arma 3
 
 START
 1. Tick Pace in the Arma 3 Launcher, turn BattlEye off and press Play.
-2. The first time, Pace asks to add one small file, dinput8.dll, to Arma's folder. Say Yes: the game restarts once.
-   On a Radeon it also offers NoExcuse-FG (3x to 6x frame generation), downloaded from its author. Choose 3x or more on F11 to use it.
+2. On a Radeon, Pace offers NoExcuse-FG once (3x to 6x frame generation), downloaded from its author. Choose 3x or more on F11 to use it.
 3. Press F11 in the game for the menu.
 
-TURN OFF   Untick Pace. The small file then only hands DirectInput on to Windows.
-           To play with BattlEye ON, also delete dinput8.dll from Arma's folder: BattlEye blocks files it does not know, and the
-           game may not start. Your settings stay, and Pace asks again the next time it is ticked.
+TURN OFF   Untick Pace. Nothing of it is in the game then, and you can play with BattlEye on.
 UPDATE     Steam does it.
-REMOVE     Run Uninstall.bat, then unsubscribe. If you only unsubscribe, dinput8.dll and the folder "Pace" (about 200 MB, with your
-           settings) stay in Arma's folder. Delete them by hand, dinput8.dll at least before you play with BattlEye on.
+REMOVE     Run Uninstall.bat, then unsubscribe. If you only unsubscribe, the folder "Pace" (about 200 MB, with your settings) stays in
+           Arma's folder. It does nothing there, and you can delete it.
 
 BATTLEYE   Must be off. Pace does nothing to get around it, so servers that need it cannot be joined.
 SERVERS    Pace is only for your own PC. Servers that check mod signatures refuse mods they do not know: untick Pace for those.
@@ -20,7 +17,7 @@ NOEXCUSE   NoExcuse.bat gets NoExcuse-FG later, or its newest version. RX 6000 a
            zip, run once: https://github.com/versodv/NoExcuse-FG/releases
 
 WHAT IS IN HERE
-pace_x64.dll           asks at the first start, and as dinput8.dll in Arma's folder starts Pace when it is ticked
+pace_x64.dll           starts Pace while the game starts
 pace_game.dll          Pace, in the game
 Pace\pace_helper.exe   Pace's second program, runs while the game does
 Pace\amd_*.dll         AMD FSR, unchanged and signed by AMD

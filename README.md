@@ -97,7 +97,7 @@ The installer downloads the other parts straight from their makers, and checks t
 > [!WARNING]
 > NoExcuse-FG is made for single player. Its author warns against using it in games with an anti-cheat running. Without it, Pace has 2x.
 
-**From the Steam Workshop:** tick Pace in the launcher like any other mod. The first start asks to add one small file to Arma's folder and restarts the game once; Steam then keeps Pace up to date. It has FSR and XeSS; on a Radeon the first start offers to download NoExcuse-FG from its author. Its `Check.bat` builds Pace from the included source on your PC and compares the result with the files you got. `workshop\pack.ps1` makes the item.
+**From the Steam Workshop:** tick Pace in the launcher like any other mod. Nothing has to be installed, and with Pace unticked nothing of it is in the game; Steam keeps it up to date. It has FSR and XeSS; on a Radeon the first start offers to download NoExcuse-FG from its author. Its `Check.bat` builds Pace from the included source on your PC and compares the result with the files you got. `workshop\pack.ps1` makes the item.
 
 **Update:** run the new version's `Install.bat`. Your settings stay.
 
@@ -401,7 +401,7 @@ When Pace is off, the game's own frames go straight to its window and you can ke
 
 | Problem | Try |
 |---|---|
-| F11 does nothing | Check that BattlEye is off and that `dinput8.dll` is next to `arma3_x64.exe`. The end of `pace.log` says why Pace is off. |
+| F11 does nothing | Check that BattlEye is off and that Pace is ticked in the launcher or, if you used `Install.bat`, that `dinput8.dll` is next to `arma3_x64.exe`. The end of `pace.log` says why Pace is off. |
 | Pace turned off while playing | Restart the game. This happens after a change of resolution. |
 | Everything near the gun is blurred | Set Depth of Field to 0 in Arma's video options. |
 | Leaves and wires shimmer | Lower Sharpness, use a higher mode, or turn on FSAA in Arma. |

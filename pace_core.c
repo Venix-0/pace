@@ -82,7 +82,9 @@ static void menu_show(ID3D11Resource *bb) {   // the menu goes onto the finished
 
 #include "pace_window.h"
 
-// ---- Start: from this DLL's DllMain on Arma's main thread. Its imports are there, none of its own code has run
+// ---- Start: from this DLL's DllMain on Arma's main thread. Its imports are there; it has no window and no Direct3D device yet.
+// As dinput8.dll none of its own code has run, from the Workshop it is reading its configs
+void *pace_hook_directinput(HMODULE game, void *ours) { return hook_import(game, "dinput8.dll", "DirectInput8Create", ours); }
 int pace_install(HMODULE game, const wchar_t *dir, void (*log)(const char *fmt, ...)) {
     g_log = log;
     _snwprintf(g_dir, MAX_PATH - 1, L"%ls", dir);

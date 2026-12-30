@@ -49,7 +49,9 @@ foreach ($f in Get-ChildItem -LiteralPath $to -Recurse -File | Where-Object { $_
 }
 
 # the addon: a PBO is a list of names and sizes, then the files, a zero and the SHA-1 of it all
-$in = 'config.cpp', 'fn_start.sqf' | ForEach-Object { , @($_, [IO.File]::ReadAllBytes("$PSScriptRoot\addon\$_")) }
+$names = [string[]]@(Get-ChildItem -LiteralPath "$PSScriptRoot\addon" -Recurse -File | ForEach-Object { $_.FullName.Substring("$PSScriptRoot\addon\".Length) })
+[Array]::Sort($names, [StringComparer]::Ordinal)
+$in = $names | ForEach-Object { , @($_, [IO.File]::ReadAllBytes("$PSScriptRoot\addon\$_")) }
 $m = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $m
 function Name([string]$s) { $w.Write([Text.Encoding]::ASCII.GetBytes($s)); $w.Write([byte]0) }
 Name ''; $w.Write([Text.Encoding]::ASCII.GetBytes('sreV')); $w.Write((New-Object byte[] 16)); Name 'prefix'; Name 'pace_workshop'; $w.Write([byte]0)
