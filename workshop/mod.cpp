@@ -1,5 +1,9 @@
 name = "Pace";
 author = "Venix";
+picture = "source\workshop\logo_co.paa";
+logo = "source\workshop\logo_co.paa";
+logoOver = "source\workshop\logo_co.paa";
+logoSmall = "source\workshop\logo_co.paa";
 actionName = "Source code";
 action = "https://github.com/Venix-0/pace";
 tooltip = "Pace";

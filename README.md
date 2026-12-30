@@ -1,3 +1,5 @@
+<img src="docs/logo.png" alt="Pace logo" width="120">
+
 # Pace
 
 **FSR and XeSS upscaling and frame generation for Arma 3, set up from an in-game menu.**
